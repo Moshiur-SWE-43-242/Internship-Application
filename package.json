@@ -1,0 +1,19 @@
+{
+  "name": "m-square-devs-internship-portal",
+  "version": "2.0.0",
+  "description": "M-Square Devs Internship Recruitment 2026 — Full-Stack Web Portal with Email OTP Auth, Role Specifications, HR Dashboard, and Admin Panel",
+  "main": "backend/server.js",
+  "scripts": {
+    "start": "node backend/server.js",
+    "dev": "node --watch backend/server.js"
+  },
+  "dependencies": {
+    "dotenv": "^16.4.7",
+    "express": "^4.21.2",
+    "express-async-errors": "^3.1.1",
+    "express-rate-limit": "^8.7.6",
+    "mongodb": "^7.10.1",
+    "multer": "^1.4.5-lts.2",
+    "nodemailer": "^10.6.11"
+  }
+}
