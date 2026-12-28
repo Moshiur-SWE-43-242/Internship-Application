@@ -65,7 +65,7 @@ test.before(async () => {
   replSet = await MongoMemoryReplSet.create({ replSet: { count: 1 } });
   process.env.MONGODB_URI = replSet.getUri();
   process.env.MONGODB_DB = 'msd_test_suite';
-  await initializeDatabase({ mongoUri: process.env.MONGODB_URI, mongoDb: 'msd_test_suite' });
+  await initializeDatabase({ mongoUri: process.env.MONGODB_URI, mongoDb: 'msd_test_suite', skipLegacyFile: true });
   app = createApp();
 });
 
@@ -130,8 +130,8 @@ test('Unit: OTP email subject never leaks plaintext 6-digit code', () => {
 test('Unit: NoSQL operator & prototype pollution detection', () => {
   assert.equal(hasUnsafeMongoKey({ email: { $ne: '' } }), true);
   assert.equal(hasUnsafeMongoKey({ 'a.b': 1 }), true);
-  assert.equal(hasUnsafeMongoKey({ __proto__: { admin: true } }), true);
   assert.equal(hasUnsafeMongoKey(JSON.parse('{"__proto__":{"admin":true}}')), true);
+  assert.equal(hasUnsafeMongoKey({ constructor: { prototype: {} } }), true);
   assert.equal(hasUnsafeMongoKey({ email: 'ok@example.com', answers: { q1: 'yes' } }), false);
 });
 
@@ -406,7 +406,7 @@ test('Security: Outbox never persists plaintext OTP HTML for sensitive categorie
     _id: id, id, to: 'x@test.local', category: 'otp_verification',
     subject: '999111 is your code', html: '<p>999111</p>', status: 'sent_smtp', sentAt: new Date().toISOString(),
   });
-  await initializeDatabase({ mongoUri: process.env.MONGODB_URI, mongoDb: 'msd_test_suite' });
+  await initializeDatabase({ mongoUri: process.env.MONGODB_URI, mongoDb: 'msd_test_suite', skipLegacyFile: true });
   const scrubbed = await getCollection('outbox').findOne({ _id: id });
   assert.equal(scrubbed.html, undefined);
   assert.ok(!scrubbed.subject.includes('999111'));

@@ -338,9 +338,9 @@ async function runWithOptionalTransaction(fn) {
   }
 }
 
-function readLegacyData() {
+function readLegacyData({ skipLegacyFile = false } = {}) {
   ensureDirs();
-  if (!fs.existsSync(DB_FILE)) {
+  if (skipLegacyFile || !fs.existsSync(DB_FILE)) {
     const seeded = defaultSeed();
     if (!seeded.users.length) {
       throw new Error('No legacy data/db.json was found. Set ADMIN_EMAIL and ADMIN_PASSWORD in .env to bootstrap the first administrator.');
@@ -505,7 +505,7 @@ async function runSecurityMigrations() {
   }
 }
 
-async function importLegacyData() {
+async function importLegacyData(opts = {}) {
   const metadata = getCollection('metadata');
   const migration = await metadata.findOne({ _id: 'json-import-v1' });
   if (migration?.status === 'complete') return;
@@ -517,10 +517,10 @@ async function importLegacyData() {
       await metadata.insertOne({ _id: 'json-import-v1', status: 'complete', skipped: 'db-already-populated', completedAt: new Date() });
       return;
     }
-    await metadata.insertOne({ _id: 'json-import-v1', status: 'in_progress', startedAt: new Date(), source: DB_FILE });
+    await metadata.insertOne({ _id: 'json-import-v1', status: 'in_progress', startedAt: new Date(), source: opts.skipLegacyFile ? 'seed' : DB_FILE });
   }
 
-  const data = readLegacyData();
+  const data = readLegacyData(opts);
   const upsertDocuments = async (collectionName, documents, getId) => {
     if (!documents.length) return;
     const collection = getCollection(collectionName);
@@ -559,6 +559,12 @@ async function initializeDatabase(overrideConfig = {}) {
     throw new Error('MONGODB_URI and MONGODB_DB are required. Set both in the ignored .env file.');
   }
 
+  if (mongoClient) {
+    await mongoClient.close().catch(() => {});
+    mongoClient = null;
+    mongoDb = null;
+  }
+
   mongoClient = new MongoClient(uri, {
     maxPoolSize: 20,
     minPoolSize: 2,
@@ -575,7 +581,7 @@ async function initializeDatabase(overrideConfig = {}) {
     supportsTransactions = false;
   }
 
-  await importLegacyData();
+  await importLegacyData({ skipLegacyFile: Boolean(overrideConfig.skipLegacyFile) });
   await ensureIndexes();
   await seedDefaultFormVersions();
   await runSecurityMigrations();
