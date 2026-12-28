@@ -1,6 +1,9 @@
 /**
- * M-Square Devs — Internship Recruitment 2026 Full-Stack Portal
- * SPA Engine: Apply (Dual/Tri Semester), About & Role Specs, Email OTP Auth, HR Dashboard, Admin Panel
+ * M-Square Devs — Internship Recruitment 2026 Full-Stack Portal (Hardened v2.1)
+ * Preserves existing corporate branding, logo, official banner, and leadership messages.
+ * Adds: CSRF headers, safeUrl XSS protection, strong passwords, Forgot Password,
+ * MFA (TOTP), Dynamic Form Builder with conditional questions, HR assignments,
+ * pagination, private notes, interview scheduling, audit logs & session management.
  */
 (() => {
   'use strict';
@@ -24,89 +27,43 @@
     'I understand that submitting this application does not guarantee selection or employment.',
   ];
 
-  // Role-specific question schemas (exact 9 questions per role)
-  const ROLE_QUESTIONS = {
-    frontend: [
-      { name: 'fe_tech', type: 'checkboxes', label: 'Which technologies do you know?', options: ['HTML', 'CSS', 'JavaScript', 'React.js', 'Next.js', 'TypeScript', 'Tailwind CSS'], allowOther: true, required: true, full: true },
-      { name: 'fe_htmlCss', type: 'scale', label: 'Rate your HTML/CSS skills (1–5).', required: true },
-      { name: 'fe_js', type: 'scale', label: 'Rate your JavaScript skills (1–5).', required: true },
-      { name: 'fe_react', type: 'radio', label: 'Have you built any React projects?', options: ['Yes', 'No'], required: true },
-      { name: 'fe_hooks', type: 'radio', label: 'Do you understand React Hooks and API integration?', options: ['Yes', 'No'], required: true },
-      { name: 'fe_next', type: 'radio', label: 'Have you used Next.js App Router?', options: ['Yes', 'No'], required: true, full: true },
-      { name: 'fe_link', type: 'url', label: 'Share your best frontend project link.', placeholder: 'https://github.com/... or https://your-demo.vercel.app', required: false, full: true },
-      { name: 'fe_resp', type: 'textarea', label: 'How do you make a website responsive?', required: true, full: true },
-      { name: 'fe_debug', type: 'textarea', label: 'How would you debug a React component that is not rendering?', required: true, full: true },
-    ],
-    backend: [
-      { name: 'be_tech', type: 'checkboxes', label: 'Which technologies do you know?', options: ['Node.js', 'Express.js', 'JavaScript', 'TypeScript', 'REST API', 'PostgreSQL', 'MongoDB'], allowOther: true, required: true, full: true },
-      { name: 'be_node', type: 'scale', label: 'Rate your Node.js skills (1–5).', required: true, full: true },
-      { name: 'be_rest', type: 'radio', label: 'Have you developed REST APIs?', options: ['Yes', 'No'], required: true },
-      { name: 'be_auth', type: 'radio', label: 'Have you implemented authentication?', options: ['Yes', 'No'], required: true },
-      { name: 'be_db', type: 'checkboxes', label: 'Which databases have you used?', options: ['PostgreSQL', 'MySQL', 'MongoDB', 'SQLite', 'Firebase / Firestore', 'None yet'], allowOther: true, required: true, full: true },
-      { name: 'be_sql', type: 'textarea', label: 'Explain the difference between SQL and NoSQL.', required: true, full: true },
-      { name: 'be_link', type: 'url', label: 'Share your backend project or GitHub link.', placeholder: 'https://github.com/...', required: false, full: true },
-      { name: 'be_err', type: 'textarea', label: 'How do you handle API errors and input validation?', required: true, full: true },
-      { name: 'be_sec', type: 'textarea', label: 'How would you protect passwords and API keys?', required: true, full: true },
-    ],
-    fullstack: [
-      { name: 'fs_fe', type: 'checkboxes', label: 'Which frontend technologies do you know?', options: ['HTML', 'CSS', 'JavaScript', 'React.js', 'Next.js', 'TypeScript', 'Tailwind CSS', 'None yet'], allowOther: true, required: true, full: true },
-      { name: 'fs_be', type: 'checkboxes', label: 'Which backend technologies do you know?', options: ['Node.js', 'Express.js', 'Python (Django / FastAPI / Flask)', 'PHP / Laravel', 'REST API', 'GraphQL', 'None yet'], allowOther: true, required: true, full: true },
-      { name: 'fs_db', type: 'checkboxes', label: 'Which databases have you used?', options: ['PostgreSQL', 'MySQL', 'MongoDB', 'SQLite', 'Firebase / Firestore', 'None yet'], allowOther: true, required: true, full: true },
-      { name: 'fs_app', type: 'radio', label: 'Have you developed a complete full-stack application?', options: ['Yes', 'No'], required: true },
-      { name: 'fs_api', type: 'radio', label: 'Have you integrated frontend with backend APIs?', options: ['Yes', 'No'], required: true },
-      { name: 'fs_auth', type: 'radio', label: 'Have you implemented authentication?', options: ['Yes', 'No'], required: true, full: true },
-      { name: 'fs_link', type: 'url', label: 'Share your best full-stack project link.', placeholder: 'https://your-app.com or https://github.com/...', required: false, full: true },
-      { name: 'fs_flow', type: 'textarea', label: 'Explain how data moves from a frontend form to a database.', required: true, full: true },
-      { name: 'fs_chal', type: 'textarea', label: 'Describe one technical challenge you solved.', required: true, full: true },
-    ],
-    uiux: [
-      { name: 'ux_tools', type: 'checkboxes', label: 'Which design tools do you know?', options: ['Figma', 'Adobe XD', 'Photoshop', 'Illustrator', 'Canva'], allowOther: true, required: true, full: true },
-      { name: 'ux_figma', type: 'scale', label: 'Rate your Figma skills (1–5).', required: true, full: true },
-      { name: 'ux_wire', type: 'radio', label: 'Have you created wireframes?', options: ['Yes', 'No'], required: true },
-      { name: 'ux_proto', type: 'radio', label: 'Have you created interactive prototypes?', options: ['Yes', 'No'], required: true },
-      { name: 'ux_resp', type: 'radio', label: 'Do you understand responsive design principles?', options: ['Yes', 'No'], required: true, full: true },
-      { name: 'ux_link', type: 'url', label: 'Share your portfolio or Figma project link.', placeholder: 'https://figma.com/... or https://behance.net/...', required: false, full: true },
-      { name: 'ux_friendly', type: 'textarea', label: 'What makes an interface user-friendly?', required: true, full: true },
-      { name: 'ux_diff', type: 'textarea', label: 'Explain the difference between UI and UX.', required: true, full: true },
-      { name: 'ux_fb', type: 'textarea', label: 'How do you use user feedback to improve a design?', required: true, full: true },
-    ],
-    graphic: [
-      { name: 'gd_tools', type: 'checkboxes', label: 'Which tools do you use?', options: ['Photoshop', 'Illustrator', 'Canva', 'Figma', 'Adobe Express'], allowOther: true, required: true, full: true },
-      { name: 'gd_skill', type: 'scale', label: 'Rate your graphic design skills (1–5).', required: true, full: true },
-      { name: 'gd_social', type: 'radio', label: 'Have you designed social media posts or banners?', options: ['Yes', 'No'], required: true },
-      { name: 'gd_brand', type: 'radio', label: 'Have you worked on brand identity or logo design?', options: ['Yes', 'No'], required: true },
-      { name: 'gd_typo', type: 'radio', label: 'Do you understand typography and colour theory?', options: ['Yes', 'No'], required: true, full: true },
-      { name: 'gd_link', type: 'url', label: 'Share your portfolio link.', placeholder: 'https://behance.net/... or https://drive.google.com/...', required: false, full: true },
-      { name: 'gd_consist', type: 'textarea', label: 'How do you maintain consistent branding across social media platforms?', required: true, full: true },
-      { name: 'gd_rev', type: 'textarea', label: 'How do you handle design revisions?', required: true, full: true },
-      { name: 'gd_proj', type: 'textarea', label: 'Describe one creative design project.', required: true, full: true },
-    ],
+  const FIELD_TYPE_LABELS = {
+    short_text: 'Short Text',
+    long_text: 'Long Text',
+    email: 'Email',
+    phone: 'Phone',
+    number: 'Number',
+    dropdown: 'Dropdown',
+    radio: 'Radio',
+    checkbox: 'Checkbox',
+    date: 'Date',
+    url: 'URL',
+    file: 'File Upload (PDF)',
+    scale: 'Rating Scale (1–5)',
   };
 
   function getAvailabilityQuestions() {
     const dur = state.settings.internshipDuration || '16 weeks';
     return [
-      { name: 'av_hours', type: 'radio', label: 'How many hours can you commit weekly?', options: ['3–5 hours', '6–8 hours', '9–12 hours', '12+ hours'], required: true, full: true },
-      { name: 'av_meetings', type: 'radio', label: 'Are you available for regular online team meetings?', options: ['Yes', 'No'], required: true },
-      { name: 'av_duration', type: 'radio', label: `Can you commit to the proposed ${dur} internship?`, options: ['Yes', 'No'], required: true },
-      { name: 'av_remote', type: 'radio', label: 'Are you comfortable working remotely?', options: ['Yes', 'No'], required: true },
-      { name: 'av_start', type: 'date', label: 'Earliest available start date', required: false },
-      { name: 'av_sched', type: 'checkboxes', label: 'What is your preferred working schedule?', options: ['Weekday mornings', 'Weekday afternoons', 'Weekday evenings', 'Weekends', 'Flexible schedule'], allowOther: true, required: true, full: true },
-      { name: 'av_why', type: 'textarea', label: 'Why do you want to join M-Square Devs?', required: true, full: true },
-      { name: 'av_skills', type: 'textarea', label: 'What skills do you want to develop?', required: true, full: true },
-      { name: 'av_dead', type: 'textarea', label: 'How do you handle deadlines and teamwork?', required: true, full: true },
-      { name: 'av_unknown', type: 'textarea', label: 'What would you do if assigned a task you do not know how to complete?', required: true, full: true },
+      { id: 'av_hours', type: 'radio', label: 'How many hours can you commit weekly?', options: ['3–5 hours', '6–8 hours', '9–12 hours', '12+ hours'], required: true, fullWidth: true },
+      { id: 'av_meetings', type: 'radio', label: 'Are you available for regular online team meetings?', options: ['Yes', 'No'], required: true, fullWidth: false },
+      { id: 'av_duration', type: 'radio', label: `Can you commit to the proposed ${dur} internship?`, options: ['Yes', 'No'], required: true, fullWidth: false },
+      { id: 'av_remote', type: 'radio', label: 'Are you comfortable working remotely?', options: ['Yes', 'No'], required: true, fullWidth: false },
+      { id: 'av_start', type: 'date', label: 'Earliest available start date', required: false, fullWidth: false },
+      { id: 'av_sched', type: 'checkbox', label: 'What is your preferred working schedule?', options: ['Weekday mornings', 'Weekday afternoons', 'Weekday evenings', 'Weekends', 'Flexible schedule'], allowOther: true, required: true, fullWidth: true },
+      { id: 'av_why', type: 'long_text', label: 'Why do you want to join M-Square Devs?', required: true, fullWidth: true },
+      { id: 'av_skills', type: 'long_text', label: 'What skills do you want to develop?', required: true, fullWidth: true },
+      { id: 'av_dead', type: 'long_text', label: 'How do you handle deadlines and teamwork?', required: true, fullWidth: true },
+      { id: 'av_unknown', type: 'long_text', label: 'What would you do if assigned a task you do not know how to complete?', required: true, fullWidth: true },
     ];
   }
 
-  // Academic Dual vs Tri semester helpers
   function getSemesterOptions(system, studyYear) {
     const isTri = system === 'tri';
     const maxSem = isTri ? 12 : 8;
     const perYear = isTri ? 3 : 2;
     const yearMap = { '1st Year': 1, '2nd Year': 2, '3rd Year': 3, '4th Year': 4 };
     const yr = yearMap[studyYear];
-
     const list = [];
     for (let s = 1; s <= maxSem; s++) {
       const y = Math.ceil(s / perYear);
@@ -132,29 +89,41 @@
     settings: {},
     roles: [],
     emailConfigured: false,
+    csrfToken: '',
     user: null,
+    mfaVerified: true,
     // Auth UI
-    authTab: 'login', // login | register | verify
-    resendCooldown: 0,
-    // Form state
+    authTab: 'login', // login | register | verify | forgot | reset | mfa
+    resetEmail: '',
+    // Dynamic Form State
+    activeFormCache: {}, // roleId -> { version, formId, fields }
     step: 0,
     maxReached: 0,
     roleId: '',
-    academicSystem: 'dual', // 'dual' | 'tri'
+    academicSystem: 'dual',
     values: {},
     otherTexts: {},
+    extraFiles: {}, // fieldId -> File
     declarations: DECLARATIONS.map(() => false),
     comments: '',
     cvFile: null,
     submittedReceipt: null,
-    // Dashboards
-    hrFilters: { search: '', role: '', status: '' },
+    // HR Dashboard
+    hrFilters: { search: '', role: '', status: '', academicSystem: '', minScore: '', maxScore: '', page: 1 },
+    // Admin Panel
     adminTab: 'overview',
     selectedAdminRoleId: 'frontend',
+    builderRoleId: 'frontend',
+    builderDraftFields: null,
+    builderVersions: [],
+    auditPage: 1,
+    mfaSetupData: null,
   };
 
+  let lastFocusedBeforeModal = null;
+
   // ---------------------------------------------------------------------------
-  // Utilities
+  // Safety & DOM Utilities
   // ---------------------------------------------------------------------------
   const esc = (s) =>
     String(s ?? '')
@@ -164,29 +133,89 @@
       .replace(/"/g, '&quot;')
       .replace(/'/g, '&#39;');
 
+  /**
+   * Neutralizes javascript:, data:, vbscript: and other unsafe URL schemes.
+   */
+  function safeUrl(raw, allowMailto = false) {
+    const str = String(raw || '').trim();
+    if (!str) return '';
+    try {
+      const u = new URL(str, window.location.origin);
+      if (u.protocol === 'http:' || u.protocol === 'https:') return u.href;
+      if (allowMailto && u.protocol === 'mailto:') return u.href;
+      return '';
+    } catch {
+      return '';
+    }
+  }
+
+  function safeHrefAttr(raw, allowMailto = false) {
+    const cleaned = safeUrl(raw, allowMailto);
+    return cleaned ? esc(cleaned) : '#';
+  }
+
   function formatBytes(bytes) {
     if (!bytes) return '0 B';
     return bytes < 1024 * 1024 ? `${(bytes / 1024).toFixed(1)} KB` : `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
   }
 
-  function showToast(msg, ms = 3000) {
+  function evaluateCondition(showIf, values) {
+    if (!showIf || !showIf.fieldId) return true;
+    const raw = values[showIf.fieldId];
+    const valStr = Array.isArray(raw) ? raw.join(', ') : String(raw ?? '').trim();
+    const target = String(showIf.value ?? '').trim();
+    switch (showIf.operator) {
+      case 'equals': return valStr.toLowerCase() === target.toLowerCase();
+      case 'not_equals': return valStr.toLowerCase() !== target.toLowerCase();
+      case 'contains':
+        if (Array.isArray(raw)) return raw.some((x) => String(x).toLowerCase() === target.toLowerCase());
+        return valStr.toLowerCase().includes(target.toLowerCase());
+      case 'not_empty': return Array.isArray(raw) ? raw.length > 0 : valStr.length > 0;
+      default: return true;
+    }
+  }
+
+  function showToast(msg, ms = 3200) {
     const el = document.getElementById('toast');
-    el.textContent = msg;
+    el.textContent = String(msg || '');
     el.classList.add('show');
     clearTimeout(showToast._t);
     showToast._t = setTimeout(() => el.classList.remove('show'), ms);
   }
 
   async function api(url, opts = {}) {
+    const method = (opts.method || 'GET').toUpperCase();
     const isFormData = opts.body instanceof FormData;
-    const headers = isFormData ? {} : { 'Content-Type': 'application/json', ...(opts.headers || {}) };
+    const headers = { ...(opts.headers || {}) };
+    if (!isFormData && !headers['Content-Type']) headers['Content-Type'] = 'application/json';
+    if (!['GET', 'HEAD', 'OPTIONS'].includes(method) && state.csrfToken) {
+      headers['X-CSRF-Token'] = state.csrfToken;
+    }
+
     const res = await fetch(url, {
       credentials: 'same-origin',
       ...opts,
+      method,
       headers,
       body: isFormData || typeof opts.body === 'string' || !opts.body ? opts.body : JSON.stringify(opts.body),
     });
+
     const data = await res.json().catch(() => ({}));
+
+    if (res.status === 401 && !url.includes('/api/auth/login') && !url.includes('/api/auth/change-password')) {
+      if (state.user) {
+        state.user = null;
+        showToast('Your session expired. Please sign in again.');
+        state.authTab = 'login';
+        navigate('auth');
+      }
+    }
+    if (res.status === 403 && data.mfaRequired) {
+      state.mfaVerified = false;
+      state.authTab = 'mfa';
+      navigate('auth');
+      throw new Error(data.error || 'MFA verification required.');
+    }
     if (!res.ok) throw new Error(data.error || `Request failed (${res.status})`);
     return data;
   }
@@ -235,6 +264,7 @@
     state.academicSystem = 'dual';
     state.values = {};
     state.otherTexts = {};
+    state.extraFiles = {};
     state.declarations = DECLARATIONS.map(() => false);
     state.comments = '';
     state.cvFile = null;
@@ -248,19 +278,35 @@
     if (!state.values.email) state.values.email = state.user.email;
   }
 
-  // Modal helpers
-  function openModal(title, sub, bodyHtml) {
-    document.getElementById('app-modal-title').textContent = title;
-    document.getElementById('app-modal-sub').textContent = sub || '';
-    document.getElementById('app-modal-body').innerHTML = bodyHtml;
-    document.getElementById('app-modal').classList.add('open');
+  async function ensureRoleFormLoaded(roleId) {
+    if (!roleId) return [];
+    if (state.activeFormCache[roleId]) return state.activeFormCache[roleId].fields;
+    const data = await api(`/api/forms/roles/${encodeURIComponent(roleId)}`);
+    state.activeFormCache[roleId] = data;
+    return data.fields || [];
   }
+
+  // Modal helpers with focus restoration
+  function openModal(title, sub, bodyHtml) {
+    lastFocusedBeforeModal = document.activeElement;
+    document.getElementById('app-modal-title').textContent = String(title || 'Details');
+    document.getElementById('app-modal-sub').textContent = String(sub || '');
+    document.getElementById('app-modal-body').innerHTML = bodyHtml;
+    const modal = document.getElementById('app-modal');
+    modal.classList.add('open');
+    document.getElementById('app-modal-close')?.focus();
+  }
+
   function closeModal() {
     document.getElementById('app-modal').classList.remove('open');
+    if (lastFocusedBeforeModal && typeof lastFocusedBeforeModal.focus === 'function') {
+      lastFocusedBeforeModal.focus();
+      lastFocusedBeforeModal = null;
+    }
   }
 
   // ---------------------------------------------------------------------------
-  // Shell & Navigation Sync
+  // Shell & Navigation
   // ---------------------------------------------------------------------------
   function syncShell() {
     const s = state.settings;
@@ -276,7 +322,7 @@
     document.getElementById('footer-copy-company').textContent = s.companyName || 'M-Square Devs';
     document.getElementById('footer-tagline').textContent = s.tagline || '';
     const sup = document.getElementById('footer-support-email');
-    sup.href = `mailto:${s.supportEmail || 'm2devs.support@gmail.com'}`;
+    sup.href = safeHrefAttr(`mailto:${s.supportEmail || 'm2devs.support@gmail.com'}`, true);
     sup.textContent = s.supportEmail || 'm2devs.support@gmail.com';
     document.getElementById('footer-mode-note').textContent = `${s.recruitmentType || 'Remote'} • UNPAID • ${s.internshipDuration || '16 weeks'} • ${s.weeklyCommitment || '6–8 hrs/week'}`;
 
@@ -296,6 +342,7 @@
           <span>${esc(u.firstName)}</span>
           ${u.role !== 'user' ? `<span class="role-pill-sm ${esc(u.role)}">${esc(u.role)}</span>` : ''}
           ${!u.verified ? `<span class="role-pill-sm" style="background:rgba(245,158,11,0.22);color:#fde68a;">Unverified</span>` : ''}
+          ${u.mfaEnabled && !state.mfaVerified ? `<span class="role-pill-sm" style="background:rgba(245,158,11,0.22);color:#fde68a;">MFA Pending</span>` : ''}
         </div>
         <button type="button" class="btn-nav-ghost" id="btn-logout">Logout</button>`;
       document.getElementById('btn-logout').addEventListener('click', handleLogout);
@@ -307,13 +354,10 @@
       });
     }
 
-    document.querySelectorAll('.nav-btn').forEach((b) => {
-      b.classList.toggle('active', b.dataset.nav === state.view);
-    });
+    document.querySelectorAll('.nav-btn').forEach((b) => b.classList.toggle('active', b.dataset.nav === state.view));
   }
 
   function navigate(view) {
-    // Route guards on client (server also enforces strict 401/403!)
     if (view === 'hr' && !(state.user && (state.user.role === 'hr' || state.user.role === 'admin'))) {
       showToast('HR Dashboard access is restricted to Admins and authorized HR staff.');
       view = state.user ? 'apply' : 'auth';
@@ -322,9 +366,11 @@
       showToast('Admin Panel is restricted to Administrators.');
       view = state.user ? 'apply' : 'auth';
     }
-    if (view === 'my' && !state.user) {
+    if ((view === 'hr' || view === 'admin') && state.user?.mfaEnabled && !state.mfaVerified) {
+      state.authTab = 'mfa';
       view = 'auth';
     }
+    if (view === 'my' && !state.user) view = 'auth';
 
     state.view = view;
     document.getElementById('main-nav').classList.remove('open');
@@ -346,127 +392,135 @@
   async function handleLogout() {
     await api('/api/auth/logout', { method: 'POST' }).catch(() => {});
     state.user = null;
+    state.mfaVerified = true;
     showToast('Signed out successfully');
     navigate('apply');
   }
 
   // ---------------------------------------------------------------------------
-  // Shared Field Renderer
+  // Dynamic & Legacy Field Renderer (All 11 types + scale)
   // ---------------------------------------------------------------------------
   function renderField(f) {
-    const val = state.values[f.name];
+    const name = f.id || f.name;
+    const type = f.type;
+    const val = state.values[name];
     const req = f.required ? '<span class="req">*</span>' : '<span class="opt">(Optional)</span>';
-    const full = f.full ? 'field-full' : '';
-    const help = f.help ? `<p class="field-help">${esc(f.help)}</p>` : '';
+    const full = f.fullWidth || f.full ? 'field-full' : '';
+    const helpText = f.description || f.help || '';
+    const help = helpText ? `<p class="field-help">${esc(helpText)}</p>` : '';
 
-    if (['text', 'email', 'tel', 'url', 'date'].includes(f.type)) {
+    if (['short_text', 'text', 'email', 'phone', 'tel', 'url', 'date', 'number'].includes(type)) {
+      const htmlType = type === 'short_text' ? 'text' : type === 'phone' ? 'tel' : type;
       return `
-        <div class="field-group ${full}" data-field="${esc(f.name)}">
-          <label class="field-label" for="f-${esc(f.name)}">${esc(f.label)} ${req}</label>
+        <div class="field-group ${full}" data-field="${esc(name)}">
+          <label class="field-label" for="f-${esc(name)}">${esc(f.label)} ${req}</label>
           ${help}
-          <input id="f-${esc(f.name)}" name="${esc(f.name)}" type="${esc(f.type)}" class="input"
-            placeholder="${esc(f.placeholder || '')}" value="${esc(val || '')}" ${f.readonly ? 'readonly' : ''} />
-          <span class="field-error"></span>
+          <input id="f-${esc(name)}" name="${esc(name)}" type="${esc(htmlType)}" class="input"
+            placeholder="${esc(f.placeholder || '')}" value="${esc(val || '')}"
+            ${f.readonly ? 'readonly' : ''}
+            ${f.validation?.min !== undefined ? `min="${esc(f.validation.min)}"` : ''}
+            ${f.validation?.max !== undefined ? `max="${esc(f.validation.max)}"` : ''} />
+          <span class="field-error" role="alert"></span>
         </div>`;
     }
-    if (f.type === 'textarea') {
+
+    if (type === 'long_text' || type === 'textarea') {
       return `
-        <div class="field-group ${full}" data-field="${esc(f.name)}">
-          <label class="field-label" for="f-${esc(f.name)}">${esc(f.label)} ${req}</label>
+        <div class="field-group ${full}" data-field="${esc(name)}">
+          <label class="field-label" for="f-${esc(name)}">${esc(f.label)} ${req}</label>
           ${help}
-          <textarea id="f-${esc(f.name)}" name="${esc(f.name)}" class="textarea" placeholder="${esc(f.placeholder || 'Write your answer clearly...')}">${esc(val || '')}</textarea>
-          <span class="field-error"></span>
+          <textarea id="f-${esc(name)}" name="${esc(name)}" class="textarea" placeholder="${esc(f.placeholder || 'Write your answer clearly...')}">${esc(val || '')}</textarea>
+          <span class="field-error" role="alert"></span>
         </div>`;
     }
-    if (f.type === 'select') {
+
+    if (type === 'dropdown' || type === 'select') {
       return `
-        <div class="field-group ${full}" data-field="${esc(f.name)}">
-          <label class="field-label" for="f-${esc(f.name)}">${esc(f.label)} ${req}</label>
+        <div class="field-group ${full}" data-field="${esc(name)}">
+          <label class="field-label" for="f-${esc(name)}">${esc(f.label)} ${req}</label>
           ${help}
-          <select id="f-${esc(f.name)}" name="${esc(f.name)}" class="select">
+          <select id="f-${esc(name)}" name="${esc(name)}" class="select">
             <option value="">— Select —</option>
-            ${f.options.map((o) => `<option value="${esc(o)}" ${val === o ? 'selected' : ''}>${esc(o)}</option>`).join('')}
+            ${(f.options || []).map((o) => `<option value="${esc(o)}" ${val === o ? 'selected' : ''}>${esc(o)}</option>`).join('')}
           </select>
-          <span class="field-error"></span>
+          <span class="field-error" role="alert"></span>
         </div>`;
     }
-    if (f.type === 'radio') {
+
+    if (type === 'radio') {
       return `
-        <fieldset class="field-group ${full}" data-field="${esc(f.name)}" style="border:0;margin:0;padding:0;">
+        <fieldset class="field-group ${full}" data-field="${esc(name)}" style="border:0;margin:0;padding:0;">
           <legend class="field-label">${esc(f.label)} ${req}</legend>
           ${help}
           <div class="choice-grid">
-            ${f.options
+            ${(f.options || [])
               .map(
                 (o) => `<label class="chip radio ${val === o ? 'selected' : ''}">
-                  <input type="radio" name="${esc(f.name)}" value="${esc(o)}" ${val === o ? 'checked' : ''} />
+                  <input type="radio" name="${esc(name)}" value="${esc(o)}" ${val === o ? 'checked' : ''} />
                   <span class="chip-dot"></span><span>${esc(o)}</span>
                 </label>`
               )
               .join('')}
           </div>
-          <span class="field-error"></span>
+          <span class="field-error" role="alert"></span>
         </fieldset>`;
     }
-    if (f.type === 'checkboxes') {
+
+    if (type === 'checkbox' || type === 'checkboxes') {
       const arr = Array.isArray(val) ? val : [];
       const hasOther = arr.includes('Other');
       return `
-        <fieldset class="field-group ${full}" data-field="${esc(f.name)}" style="border:0;margin:0;padding:0;">
+        <fieldset class="field-group ${full}" data-field="${esc(name)}" style="border:0;margin:0;padding:0;">
           <legend class="field-label">${esc(f.label)} ${req}</legend>
           ${help}
           <div class="choice-grid">
-            ${f.options
+            ${(f.options || [])
               .map(
                 (o) => `<label class="chip ${arr.includes(o) ? 'selected' : ''}">
-                  <input type="checkbox" name="${esc(f.name)}" value="${esc(o)}" ${arr.includes(o) ? 'checked' : ''} />
+                  <input type="checkbox" name="${esc(name)}" value="${esc(o)}" ${arr.includes(o) ? 'checked' : ''} />
                   <span class="chip-dot"></span><span>${esc(o)}</span>
                 </label>`
               )
               .join('')}
-            ${
-              f.allowOther
-                ? `<label class="chip ${hasOther ? 'selected' : ''}">
-                    <input type="checkbox" name="${esc(f.name)}" value="Other" ${hasOther ? 'checked' : ''} />
-                    <span class="chip-dot"></span><span>Other</span>
-                  </label>`
-                : ''
-            }
+            ${f.allowOther ? `<label class="chip ${hasOther ? 'selected' : ''}"><input type="checkbox" name="${esc(name)}" value="Other" ${hasOther ? 'checked' : ''} /><span class="chip-dot"></span><span>Other</span></label>` : ''}
           </div>
-          ${
-            f.allowOther
-              ? `<div id="other-wrap-${esc(f.name)}" style="margin-top:8px;${hasOther ? '' : 'display:none;'}">
-                  <input type="text" class="input" data-other-text="${esc(f.name)}" placeholder="Please specify..." value="${esc(state.otherTexts[f.name] || '')}" />
-                </div>`
-              : ''
-          }
-          <span class="field-error"></span>
+          ${f.allowOther ? `<div id="other-wrap-${esc(name)}" style="margin-top:8px;${hasOther ? '' : 'display:none;'}"><input type="text" class="input" data-other-text="${esc(name)}" placeholder="Please specify..." value="${esc(state.otherTexts[name] || '')}" /></div>` : ''}
+          <span class="field-error" role="alert"></span>
         </fieldset>`;
     }
-    if (f.type === 'scale') {
+
+    if (type === 'scale') {
       return `
-        <fieldset class="field-group ${full}" data-field="${esc(f.name)}" style="border:0;margin:0;padding:0;">
+        <fieldset class="field-group ${full}" data-field="${esc(name)}" style="border:0;margin:0;padding:0;">
           <legend class="field-label">${esc(f.label)} ${req}</legend>
+          ${help}
           <div class="scale-buttons">
-            ${[1, 2, 3, 4, 5]
-              .map(
-                (n) => `<label class="scale-btn ${Number(val) === n ? 'selected' : ''}">
-                  <input type="radio" name="${esc(f.name)}" value="${n}" ${Number(val) === n ? 'checked' : ''} />${n}
-                </label>`
-              )
-              .join('')}
+            ${[1, 2, 3, 4, 5].map((n) => `<label class="scale-btn ${Number(val) === n ? 'selected' : ''}"><input type="radio" name="${esc(name)}" value="${n}" ${Number(val) === n ? 'checked' : ''} />${n}</label>`).join('')}
           </div>
           <div class="scale-labels"><span>1 — Beginner</span><span>5 — Advanced</span></div>
-          <span class="field-error"></span>
+          <span class="field-error" role="alert"></span>
         </fieldset>`;
     }
+
+    if (type === 'file') {
+      const fObj = state.extraFiles[name];
+      return `
+        <div class="field-group ${full}" data-field="${esc(name)}">
+          <label class="field-label" for="f-file-${esc(name)}">${esc(f.label)} ${req}</label>
+          ${help}
+          <input id="f-file-${esc(name)}" type="file" accept=".pdf,application/pdf" class="input" data-extra-file="${esc(name)}" />
+          ${fObj ? `<span class="badge badge-open" style="margin-top:4px;width:fit-content;">Attached: ${esc(fObj.name)} (${formatBytes(fObj.size)})</span>` : ''}
+          <span class="field-error" role="alert"></span>
+        </div>`;
+    }
+
     return '';
   }
 
   // ---------------------------------------------------------------------------
-  // VIEW 1: Full-Screen Application Portal
+  // VIEW 1: Apply Portal
   // ---------------------------------------------------------------------------
-  function renderApplyView() {
+  async function renderApplyView() {
     const s = state.settings;
     const container = document.getElementById('view-apply');
 
@@ -486,12 +540,12 @@
               <div class="callout callout-info" style="white-space:pre-line;line-height:1.65;">${esc(s.confirmationMessage)}</div>
               <div class="detail-grid" style="margin-bottom:20px;">
                 <div class="detail-cell"><small>Applicant</small><div><strong>${esc(rec.fullName)}</strong></div></div>
-                <div class="detail-cell"><small>Position Applied</small><div><strong>${esc(rec.positionTitle)}</strong></div></div>
+                <div class="detail-cell"><small>Position Applied (v${esc(rec.formVersion || 1)})</small><div><strong>${esc(rec.positionTitle)}</strong></div></div>
                 <div class="detail-cell"><small>Academic System</small><div>${esc(rec.academicSystemLabel)}</div></div>
                 <div class="detail-cell"><small>CV Uploaded</small><div>${esc(rec.cvFileName)} (${formatBytes(rec.cvFileSize)})</div></div>
               </div>
               <div class="callout ${rec.emailSent ? 'callout-ok' : 'callout-warn'}">
-                A confirmation email with the <strong>${esc(rec.positionTitle)}</strong> requirements ${rec.emailSent ? `was sent directly to <strong>${esc(rec.email)}</strong> from <strong>${esc(s.supportEmail)}</strong>.` : `could not be sent to <strong>${esc(rec.email)}</strong>. Please contact <a href="mailto:${esc(s.supportEmail)}">${esc(s.supportEmail)}</a>.`}
+                Confirmation email with <strong>${esc(rec.positionTitle)}</strong> requirements ${rec.emailSent ? `queued/sent to <strong>${esc(rec.email)}</strong>.` : `could not be sent — contact <a href="${safeHrefAttr(`mailto:${s.supportEmail}`, true)}">${esc(s.supportEmail)}</a>.`}
               </div>
               <div style="display:flex;flex-wrap:wrap;gap:10px;justify-content:center;">
                 <button type="button" class="btn btn-primary" id="btn-go-my">View My Applications</button>
@@ -501,11 +555,12 @@
           </div>
         </div>`;
       document.getElementById('btn-go-my').addEventListener('click', () => navigate('my'));
-      document.getElementById('btn-new-app').addEventListener('click', () => {
-        resetDraft();
-        renderApplyView();
-      });
+      document.getElementById('btn-new-app').addEventListener('click', () => { resetDraft(); renderApplyView(); });
       return;
+    }
+
+    if (state.step === 2 && state.roleId) {
+      try { await ensureRoleFormLoaded(state.roleId); } catch (err) { showToast(err.message); }
     }
 
     const activeRole = state.roles.find((r) => r.id === state.roleId);
@@ -514,39 +569,19 @@
 
     let authCardHtml = '';
     if (!state.user) {
-      authCardHtml = `
-        <div class="auth-status-card warn">
-          <strong>Sign In Required to Submit</strong>
-          Create an account and verify your email with a 6-digit code to submit your application.
-          <button type="button" class="btn btn-primary btn-sm" style="width:100%;margin-top:9px;" id="side-auth-btn">Sign In / Register</button>
-        </div>`;
+      authCardHtml = `<div class="auth-status-card warn"><strong>Sign In Required to Submit</strong>Create an account and verify your email with a 6-digit code.<button type="button" class="btn btn-primary btn-sm" style="width:100%;margin-top:9px;" id="side-auth-btn">Sign In / Register</button></div>`;
     } else if (!state.user.verified) {
-      authCardHtml = `
-        <div class="auth-status-card warn">
-          <strong>Email Not Verified</strong>
-          Verify <b>${esc(state.user.email)}</b> with the 6-digit code before submitting.
-          <button type="button" class="btn btn-primary btn-sm" style="width:100%;margin-top:9px;" id="side-verify-btn">Enter 6-Digit Code</button>
-        </div>`;
+      authCardHtml = `<div class="auth-status-card warn"><strong>Email Not Verified</strong>Verify <b>${esc(state.user.email)}</b> before submitting.<button type="button" class="btn btn-primary btn-sm" style="width:100%;margin-top:9px;" id="side-verify-btn">Enter 6-Digit Code</button></div>`;
     } else {
-      authCardHtml = `
-        <div class="auth-status-card ok">
-          <strong>✓ Verified Applicant</strong>
-          Signed in as ${esc(state.user.email)}
-        </div>`;
+      authCardHtml = `<div class="auth-status-card ok"><strong>✓ Verified Applicant</strong>Signed in as ${esc(state.user.email)}</div>`;
     }
-
-    const formContent = buildStepCardHtml();
 
     container.innerHTML = `
       <div class="hero-full">
         <div class="hero-inner">
-          <div class="hero-banner-frame">
-            <img src="assets/official-banner.jpg" alt="M-Square Devs Official Banner" />
-          </div>
+          <div class="hero-banner-frame"><img src="assets/official-banner.jpg" alt="M-Square Devs Official Banner" /></div>
           <div class="hero-info">
-            <span class="hero-badge ${s.applicationsOpen ? '' : 'closed'}">
-              ${s.applicationsOpen ? '● Applications Open — 2026 Cohort' : '● Applications Currently Closed'}
-            </span>
+            <span class="hero-badge ${s.applicationsOpen ? '' : 'closed'}">${s.applicationsOpen ? '● Applications Open — 2026 Cohort' : '● Applications Currently Closed'}</span>
             <h1 class="hero-title">${esc(s.companyName)} ${esc(s.recruitmentTitle)}</h1>
             <p class="hero-tagline">${esc(s.tagline)}</p>
             <div class="hero-meta-grid">
@@ -564,95 +599,61 @@
       </div>
 
       <div class="container-fluid">
-        ${!s.applicationsOpen ? `<div class="callout callout-error"><strong>Applications are currently closed.</strong> You can still explore role specifications in the <a href="#about" data-nav="about">About &amp; Roles</a> page or contact <a href="mailto:${esc(s.officialEmail)}">${esc(s.officialEmail)}</a>.</div>` : ''}
+        ${!s.applicationsOpen ? `<div class="callout callout-error"><strong>Applications are currently closed.</strong> Contact <a href="${safeHrefAttr(`mailto:${s.officialEmail}`, true)}">${esc(s.officialEmail)}</a>.</div>` : ''}
         <div class="apply-layout">
           <aside class="apply-sidebar">
-            <div class="sidebar-progress-top">
-              <span>Step ${state.step + 1} of 5</span>
-              <span>${pct}%</span>
-            </div>
+            <div class="sidebar-progress-top"><span>Step ${state.step + 1} of 5</span><span>${pct}%</span></div>
             <div class="progress-track"><div class="progress-fill" style="width:${pct}%"></div></div>
             <ol class="side-stepper">
-              ${stepTitles
-                .map(
-                  (t, i) => `
-                  <li class="side-step ${i === state.step ? 'active' : i <= state.maxReached ? 'done' : ''}" data-step="${i}">
-                    <span class="side-step-num">${i < state.step ? '✓' : i + 1}</span>
-                    <span>${esc(t)}</span>
-                  </li>`
-                )
-                .join('')}
+              ${stepTitles.map((t, i) => `<li class="side-step ${i === state.step ? 'active' : i <= state.maxReached ? 'done' : ''}" data-step="${i}" tabindex="0"><span class="side-step-num">${i < state.step ? '✓' : i + 1}</span><span>${esc(t)}</span></li>`).join('')}
             </ol>
             ${authCardHtml}
             <button type="button" class="btn btn-secondary btn-sm" style="width:100%;margin-top:10px;" id="side-about-roles-btn">View Role Specifications</button>
           </aside>
-
-          <form id="app-step-form" novalidate>${formContent}</form>
+          <form id="app-step-form" novalidate>${buildStepCardHtml()}</form>
         </div>
       </div>`;
 
-    document.getElementById('side-auth-btn')?.addEventListener('click', () => {
-      state.authTab = 'login';
-      navigate('auth');
-    });
-    document.getElementById('side-verify-btn')?.addEventListener('click', () => {
-      state.authTab = 'verify';
-      navigate('auth');
-    });
+    document.getElementById('side-auth-btn')?.addEventListener('click', () => { state.authTab = 'login'; navigate('auth'); });
+    document.getElementById('side-verify-btn')?.addEventListener('click', () => { state.authTab = 'verify'; navigate('auth'); });
     document.getElementById('side-about-roles-btn')?.addEventListener('click', () => navigate('about'));
     container.querySelectorAll('.side-step').forEach((li) => {
-      li.addEventListener('click', () => {
+      const go = () => {
         const target = Number(li.dataset.step);
         if (target < state.step || (target <= state.maxReached && (target < 2 || state.roleId))) {
           state.step = target;
           saveDraft();
           renderApplyView();
         }
-      });
+      };
+      li.addEventListener('click', go);
+      li.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); go(); } });
     });
 
     bindApplyFormEvents();
   }
 
   function buildStepCardHtml() {
-    let eyebrow = '';
-    let title = '';
-    let desc = '';
-    let body = '';
-    let nextLbl = 'Continue';
+    let eyebrow = '', title = '', desc = '', body = '', nextLbl = 'Continue';
 
     if (state.step === 0) {
       eyebrow = 'Section 1 of 5';
       title = 'Personal Information';
       desc = 'Tell us about yourself and your academic background.';
-      const personalFields = [
-        { name: 'fullName', type: 'text', label: 'Full Name', placeholder: 'e.g., Ayesha Rahman', required: true },
-        { name: 'email', type: 'email', label: 'Email Address', placeholder: 'name@example.com', required: true, readonly: Boolean(state.user?.verified) },
-        { name: 'phone', type: 'tel', label: 'Phone Number / WhatsApp', placeholder: '+880 1XXX-XXXXXX', required: true },
-        { name: 'location', type: 'text', label: 'Current Location', placeholder: 'City, Country', required: true },
-        { name: 'university', type: 'text', label: 'University / Institution', placeholder: 'Full name of institution', required: true },
-        { name: 'department', type: 'text', label: 'Department', placeholder: 'e.g., CSE, SWE, Graphic Design', required: true },
-      ];
-      const profileFields = [
-        { name: 'linkedinUrl', type: 'url', label: 'LinkedIn Profile URL', placeholder: 'https://linkedin.com/in/yourname', required: false },
-        { name: 'githubUrl', type: 'url', label: 'GitHub Profile URL', placeholder: 'https://github.com/yourusername', required: false },
-        { name: 'portfolioUrl', type: 'url', label: 'Portfolio URL (if available)', placeholder: 'https://yourportfolio.com', required: false },
-        {
-          name: 'referralSource',
-          type: 'select',
-          label: 'How did you hear about us?',
-          options: ['LinkedIn', 'Facebook / Social Media', 'University / Campus Group', 'Friend / Referral', 'M-Square Devs Website', 'Job Board', 'Other'],
-          required: false,
-        },
-      ];
-
       const isTri = state.academicSystem === 'tri';
       const yearOptions = ['1st Year', '2nd Year', '3rd Year', '4th Year', 'Fresh Graduate', 'Master’s Student', 'Self-Taught / Other'];
       const semOptions = getSemesterOptions(state.academicSystem, state.values.studyYear);
 
       body = `
         <div class="field-grid">
-          ${personalFields.map(renderField).join('')}
+          ${[
+            { id: 'fullName', type: 'text', label: 'Full Name', placeholder: 'e.g., Ayesha Rahman', required: true },
+            { id: 'email', type: 'email', label: 'Email Address', placeholder: 'name@example.com', required: true, readonly: Boolean(state.user?.verified) },
+            { id: 'phone', type: 'phone', label: 'Phone Number / WhatsApp', placeholder: '+880 1XXX-XXXXXX', required: true },
+            { id: 'location', type: 'text', label: 'Current Location', placeholder: 'City, Country', required: true },
+            { id: 'university', type: 'text', label: 'University / Institution', placeholder: 'Full name of institution', required: true },
+            { id: 'department', type: 'text', label: 'Department', placeholder: 'e.g., CSE, SWE, Graphic Design', required: true },
+          ].map(renderField).join('')}
 
           <div class="academic-box">
             <div class="academic-box-head">
@@ -660,80 +661,75 @@
               <span class="academic-hint">${isTri ? 'Tri-Semester: 1–12 Semesters • 1–4 Years' : 'Dual / Bi-Semester: 1–8 Semesters • 1–4 Years'}</span>
             </div>
             <div class="segmented-toggle">
-              <label class="seg-option ${!isTri ? 'selected' : ''}">
-                <input type="radio" name="academicSystem" value="dual" ${!isTri ? 'checked' : ''} />
-                <div><strong>Dual (Bi-Semester)</strong><small>2 semesters per year (1–8 total)</small></div>
-              </label>
-              <label class="seg-option ${isTri ? 'selected' : ''}">
-                <input type="radio" name="academicSystem" value="tri" ${isTri ? 'checked' : ''} />
-                <div><strong>Tri-Semester</strong><small>3 semesters per year (1–12 total)</small></div>
-              </label>
+              <label class="seg-option ${!isTri ? 'selected' : ''}"><input type="radio" name="academicSystem" value="dual" ${!isTri ? 'checked' : ''} /><div><strong>Dual (Bi-Semester)</strong><small>2 semesters per year (1–8 total)</small></div></label>
+              <label class="seg-option ${isTri ? 'selected' : ''}"><input type="radio" name="academicSystem" value="tri" ${isTri ? 'checked' : ''} /><div><strong>Tri-Semester</strong><small>3 semesters per year (1–12 total)</small></div></label>
             </div>
             <div class="field-grid">
               <div class="field-group" data-field="studyYear">
                 <label class="field-label" for="f-studyYear">Current Study Year <span class="req">*</span></label>
-                <select id="f-studyYear" name="studyYear" class="select">
-                  <option value="">— Select Year —</option>
-                  ${yearOptions.map((y) => `<option value="${esc(y)}" ${state.values.studyYear === y ? 'selected' : ''}>${esc(y)}</option>`).join('')}
-                </select>
+                <select id="f-studyYear" name="studyYear" class="select"><option value="">— Select Year —</option>${yearOptions.map((y) => `<option value="${esc(y)}" ${state.values.studyYear === y ? 'selected' : ''}>${esc(y)}</option>`).join('')}</select>
                 <span class="field-error"></span>
               </div>
               <div class="field-group" data-field="semester">
-                <label class="field-label" for="f-semester">Current Semester ${['1st Year', '2nd Year', '3rd Year', '4th Year'].includes(state.values.studyYear) ? '<span class="req">*</span>' : '<span class="opt">(Optional for Graduates)</span>'}</label>
-                <select id="f-semester" name="semester" class="select">
-                  <option value="">— ${isTri ? 'Select Semester (1–12)' : 'Select Semester (1–8)'} —</option>
-                  ${semOptions.map((sm) => `<option value="${esc(sm)}" ${state.values.semester === sm ? 'selected' : ''}>${esc(sm)}</option>`).join('')}
-                </select>
+                <label class="field-label" for="f-semester">Current Semester ${['1st Year', '2nd Year', '3rd Year', '4th Year'].includes(state.values.studyYear) ? '<span class="req">*</span>' : '<span class="opt">(Optional)</span>'}</label>
+                <select id="f-semester" name="semester" class="select"><option value="">— ${isTri ? 'Select Semester (1–12)' : 'Select Semester (1–8)'} —</option>${semOptions.map((sm) => `<option value="${esc(sm)}" ${state.values.semester === sm ? 'selected' : ''}>${esc(sm)}</option>`).join('')}</select>
                 <span class="field-error"></span>
               </div>
             </div>
           </div>
 
-          ${profileFields.map(renderField).join('')}
+          ${[
+            { id: 'linkedinUrl', type: 'url', label: 'LinkedIn Profile URL', placeholder: 'https://linkedin.com/in/yourname', required: false },
+            { id: 'githubUrl', type: 'url', label: 'GitHub Profile URL', placeholder: 'https://github.com/yourusername', required: false },
+            { id: 'portfolioUrl', type: 'url', label: 'Portfolio URL (if available)', placeholder: 'https://yourportfolio.com', required: false },
+            { id: 'referralSource', type: 'dropdown', label: 'How did you hear about us?', options: ['LinkedIn', 'Facebook / Social Media', 'University / Campus Group', 'Friend / Referral', 'M-Square Devs Website', 'Job Board', 'Other'], required: false },
+          ].map(renderField).join('')}
         </div>`;
       nextLbl = 'Next: Choose Position';
     } else if (state.step === 1) {
       eyebrow = 'Section 2 of 5';
       title = 'Internship Position Selection';
-      desc = 'Select one role below — you will automatically be routed to its role-specific assessment.';
+      desc = 'Select one role below — you will automatically be routed to its live role-specific form.';
       body = `
         <div class="field-group" data-field="roleId">
           <div class="role-grid">
-            ${state.roles
-              .map((r) => {
-                const selected = state.roleId === r.id;
-                return `
-                  <label class="role-card ${selected ? 'selected' : ''} ${r.open ? '' : 'closed'}" data-role-card="${esc(r.id)}">
-                    <input type="radio" name="position" value="${esc(r.id)}" ${selected ? 'checked' : ''} ${r.open ? '' : 'disabled'} />
-                    <span class="role-icon">${ROLE_ICONS[r.id] || ''}</span>
-                    <span style="flex:1;min-width:0;">
-                      <span class="role-title">${esc(r.title)}</span>
-                      <span class="role-desc">${esc(r.shortDesc)}</span>
-                      <span class="role-meta-row">
-                        <span class="badge ${r.open ? 'badge-open' : 'badge-closed'}">${r.open ? 'Open' : 'Closed'}</span>
-                        <span class="badge badge-indigo">Section ${esc(r.sectionCode)}</span>
-                        <button type="button" class="btn btn-secondary btn-sm" data-preview-role="${esc(r.id)}" style="margin-left:auto;">Specs</button>
-                      </span>
+            ${state.roles.map((r) => {
+              const selected = state.roleId === r.id;
+              const deadlineNote = r.closeAt ? `Deadline: ${new Date(r.closeAt).toLocaleDateString()}` : '';
+              return `
+                <label class="role-card ${selected ? 'selected' : ''} ${r.open ? '' : 'closed'}" data-role-card="${esc(r.id)}">
+                  <input type="radio" name="position" value="${esc(r.id)}" ${selected ? 'checked' : ''} ${r.open ? '' : 'disabled'} />
+                  <span class="role-icon">${ROLE_ICONS[r.id] || ''}</span>
+                  <span style="flex:1;min-width:0;">
+                    <span class="role-title">${esc(r.title)}</span>
+                    <span class="role-desc">${esc(r.shortDesc)}</span>
+                    <span class="role-meta-row">
+                      <span class="badge ${r.open ? 'badge-open' : 'badge-closed'}">${esc(r.effectiveStatus || (r.open ? 'open' : 'closed'))}</span>
+                      <span class="badge badge-indigo">Form v${esc(r.activeFormVersion || 1)}</span>
+                      ${deadlineNote ? `<span style="font-size:0.72rem;color:#64748b;">${esc(deadlineNote)}</span>` : ''}
+                      <button type="button" class="btn btn-secondary btn-sm" data-preview-role="${esc(r.id)}" style="margin-left:auto;">Specs</button>
                     </span>
-                  </label>`;
-              })
-              .join('')}
+                  </span>
+                </label>`;
+            }).join('')}
           </div>
           <span class="field-error"></span>
         </div>`;
       const activeRole = state.roles.find((r) => r.id === state.roleId);
-      nextLbl = activeRole ? `Continue to Section ${activeRole.sectionCode}` : 'Next: Role Questions';
+      nextLbl = activeRole ? `Continue to ${activeRole.title}` : 'Next: Role Questions';
     } else if (state.step === 2) {
       const role = state.roles.find((r) => r.id === state.roleId) || state.roles[0];
-      eyebrow = `Section ${role.sectionCode} • Role Assessment`;
+      const formDef = state.activeFormCache[role.id];
+      const visibleFields = (formDef?.fields || []).filter((f) => evaluateCondition(f.showIf, state.values));
+      eyebrow = `Section ${role.sectionCode} • Form v${formDef?.version || role.activeFormVersion || 1}`;
       title = role.title;
       desc = role.shortDesc;
-      body = `<div class="field-grid">${(ROLE_QUESTIONS[role.id] || []).map(renderField).join('')}</div>`;
+      body = `<div class="field-grid">${visibleFields.map(renderField).join('') || '<p class="empty-state">Loading form questions...</p>'}</div>`;
       nextLbl = 'Next: Availability';
     } else if (state.step === 3) {
       eyebrow = 'Section 4 of 5 • All Applicants';
       title = 'Availability & Commitment';
-      desc = `Confirm your weekly availability and teamwork mindset for this ${state.settings.internshipDuration} remote, unpaid internship.`;
+      desc = `Confirm your availability for this ${state.settings.internshipDuration} remote, unpaid internship.`;
       body = `<div class="field-grid">${getAvailabilityQuestions().map(renderField).join('')}</div>`;
       nextLbl = 'Next: CV & Declaration';
     } else if (state.step === 4) {
@@ -750,19 +746,11 @@
               <input type="file" id="cv-file-input" accept=".pdf,application/pdf" />
               <div style="font-size:1.8rem;margin-bottom:4px;">📄</div>
               <strong style="color:#091530;">Drag &amp; drop your PDF here, or click to browse</strong>
-              <p class="field-help" style="margin-top:4px;">Verified server-side (PDF format &amp; magic bytes check)</p>
+              <p class="field-help" style="margin-top:4px;">Magic-byte &amp; security scanned server-side</p>
             </div>
-            ${
-              state.cvFile
-                ? `<div class="file-preview">
-                    <div><strong style="color:#091530;">${esc(state.cvFile.name)}</strong> <span class="badge badge-open">${formatBytes(state.cvFile.size)}</span></div>
-                    <button type="button" class="btn btn-danger btn-sm" id="remove-cv-btn">Remove</button>
-                  </div>`
-                : ''
-            }
+            ${state.cvFile ? `<div class="file-preview"><div><strong>${esc(state.cvFile.name)}</strong> <span class="badge badge-open">${formatBytes(state.cvFile.size)}</span></div><button type="button" class="btn btn-danger btn-sm" id="remove-cv-btn">Remove</button></div>` : ''}
             <span class="field-error"></span>
           </div>
-
           <div class="field-group field-full" data-field="declarations">
             <div class="decl-box">
               <div style="display:flex;justify-content:space-between;align-items:center;">
@@ -770,18 +758,11 @@
                 <span class="badge ${checkedCount === 5 ? 'badge-open' : 'badge-slate'}" id="decl-count">${checkedCount}/5 confirmed</span>
               </div>
               <div class="decl-list">
-                ${DECLARATIONS.map(
-                  (d, i) => `
-                  <label class="decl-item ${state.declarations[i] ? 'checked' : ''}">
-                    <input type="checkbox" data-decl="${i}" ${state.declarations[i] ? 'checked' : ''} />
-                    <span>${esc(d)}</span>
-                  </label>`
-                ).join('')}
+                ${DECLARATIONS.map((d, i) => `<label class="decl-item ${state.declarations[i] ? 'checked' : ''}"><input type="checkbox" data-decl="${i}" ${state.declarations[i] ? 'checked' : ''} /><span>${esc(d)}</span></label>`).join('')}
               </div>
             </div>
             <span class="field-error"></span>
           </div>
-
           <div class="field-group field-full">
             <label class="field-label" for="f-comments">Additional Comments or Questions <span class="opt">(Optional)</span></label>
             <textarea id="f-comments" class="textarea" placeholder="Anything else you want our team to know?">${esc(state.comments)}</textarea>
@@ -792,11 +773,7 @@
 
     return `
       <div class="card card-accent-top">
-        <div class="section-header">
-          <span class="section-eyebrow">${esc(eyebrow)}</span>
-          <h2 class="section-title">${esc(title)}</h2>
-          <p class="section-desc">${esc(desc)}</p>
-        </div>
+        <div class="section-header"><span class="section-eyebrow">${esc(eyebrow)}</span><h2 class="section-title">${esc(title)}</h2><p class="section-desc">${esc(desc)}</p></div>
         <div class="section-body">${body}</div>
         <div class="section-footer">
           <div style="display:flex;gap:8px;align-items:center;">
@@ -812,91 +789,73 @@
     const form = document.getElementById('app-step-form');
     if (!form) return;
 
-    // Academic system Dual/Tri toggle
-    form.querySelectorAll('input[name="academicSystem"]').forEach((r) => {
-      r.addEventListener('change', () => {
-        state.academicSystem = r.value === 'tri' ? 'tri' : 'dual';
-        state.values.semester = '';
-        saveDraft();
-        renderApplyView();
-      });
+    form.querySelectorAll('input[name="academicSystem"]').forEach((r) =>
+      r.addEventListener('change', () => { state.academicSystem = r.value === 'tri' ? 'tri' : 'dual'; state.values.semester = ''; saveDraft(); renderApplyView(); })
+    );
+    form.querySelector('#f-studyYear')?.addEventListener('change', (e) => { state.values.studyYear = e.target.value; state.values.semester = ''; saveDraft(); renderApplyView(); });
+    form.querySelector('#f-semester')?.addEventListener('change', (e) => {
+      state.values.semester = e.target.value;
+      if (e.target.value && !state.values.studyYear) state.values.studyYear = inferYearFromSemester(state.academicSystem, e.target.value);
+      saveDraft();
     });
 
-    const yearSel = form.querySelector('#f-studyYear');
-    if (yearSel) {
-      yearSel.addEventListener('change', () => {
-        state.values.studyYear = yearSel.value;
-        state.values.semester = '';
-        saveDraft();
-        renderApplyView();
-      });
-    }
+    const maybeReevaluateConditionals = () => {
+      if (state.step !== 2) return;
+      const fields = state.activeFormCache[state.roleId]?.fields || [];
+      if (fields.some((f) => f.showIf && f.showIf.fieldId)) renderApplyView();
+    };
 
-    const semSel = form.querySelector('#f-semester');
-    if (semSel) {
-      semSel.addEventListener('change', () => {
-        state.values.semester = semSel.value;
-        if (semSel.value && !state.values.studyYear) {
-          state.values.studyYear = inferYearFromSemester(state.academicSystem, semSel.value);
-        }
-        saveDraft();
-      });
-    }
-
-    form.querySelectorAll('input[type="text"], input[type="email"], input[type="tel"], input[type="url"], input[type="date"], textarea, select').forEach((el) => {
+    form.querySelectorAll('input[type="text"], input[type="email"], input[type="tel"], input[type="url"], input[type="date"], input[type="number"], textarea, select').forEach((el) => {
       if (el.id === 'f-studyYear' || el.id === 'f-semester') return;
       if (el.dataset.otherText) {
-        el.addEventListener('input', () => {
-          state.otherTexts[el.dataset.otherText] = el.value;
-          saveDraft();
-        });
+        el.addEventListener('input', () => { state.otherTexts[el.dataset.otherText] = el.value; saveDraft(); });
         return;
       }
       if (el.id === 'f-comments') {
-        el.addEventListener('input', () => {
-          state.comments = el.value;
-          saveDraft();
-        });
+        el.addEventListener('input', () => { state.comments = el.value; saveDraft(); });
         return;
       }
-      el.addEventListener('input', () => {
-        state.values[el.name] = el.value;
-        clearErr(form, el.name);
-        saveDraft();
-      });
+      el.addEventListener('input', () => { state.values[el.name] = el.value; clearErr(form, el.name); saveDraft(); });
+      if (el.tagName === 'SELECT') {
+        el.addEventListener('change', () => { state.values[el.name] = el.value; saveDraft(); maybeReevaluateConditionals(); });
+      }
     });
 
-    // Role cards + Spec modal preview button inside card
-    form.querySelectorAll('[data-preview-role]').forEach((btn) => {
-      btn.addEventListener('click', (e) => {
-        e.preventDefault();
-        e.stopPropagation();
-        openRoleSpecModal(btn.dataset.previewRole);
-      });
-    });
+    form.querySelectorAll('[data-extra-file]').forEach((inp) =>
+      inp.addEventListener('change', () => {
+        const f = inp.files?.[0];
+        if (!f) return;
+        if (!/\.pdf$/i.test(f.name) || f.size > MAX_PDF_MB * 1024 * 1024) {
+          setErr(form, inp.dataset.extraFile, `PDF only, max ${MAX_PDF_MB} MB.`);
+          return;
+        }
+        state.extraFiles[inp.dataset.extraFile] = f;
+        renderApplyView();
+      })
+    );
 
-    form.querySelectorAll('input[name="position"]').forEach((r) => {
-      r.addEventListener('change', () => {
+    form.querySelectorAll('[data-preview-role]').forEach((btn) =>
+      btn.addEventListener('click', (e) => { e.preventDefault(); e.stopPropagation(); openRoleSpecModal(btn.dataset.previewRole); })
+    );
+    form.querySelectorAll('input[name="position"]').forEach((r) =>
+      r.addEventListener('change', async () => {
         state.roleId = r.value;
         saveDraft();
+        try { await ensureRoleFormLoaded(r.value); } catch {}
         renderApplyView();
-      });
-    });
-
-    // Radio chips & scale
+      })
+    );
     form.querySelectorAll('input[type="radio"]').forEach((r) => {
       if (r.name === 'position' || r.name === 'academicSystem') return;
       r.addEventListener('change', () => {
         state.values[r.name] = r.value;
-        const grp = form.querySelector(`[data-field="${r.name}"]`);
-        grp?.querySelectorAll('.chip, .scale-btn').forEach((lbl) => lbl.classList.toggle('selected', lbl.querySelector('input')?.checked));
+        form.querySelector(`[data-field="${r.name}"]`)?.querySelectorAll('.chip, .scale-btn').forEach((lbl) => lbl.classList.toggle('selected', lbl.querySelector('input')?.checked));
         clearErr(form, r.name);
         saveDraft();
+        maybeReevaluateConditionals();
       });
     });
-
-    // Checkboxes
-    form.querySelectorAll('input[type="checkbox"][name]').forEach((cb) => {
+    form.querySelectorAll('input[type="checkbox"][name]').forEach((cb) =>
       cb.addEventListener('change', () => {
         const vals = Array.from(form.querySelectorAll(`input[type="checkbox"][name="${cb.name}"]:checked`)).map((x) => x.value);
         state.values[cb.name] = vals;
@@ -905,55 +864,32 @@
         if (ow) ow.style.display = vals.includes('Other') ? 'block' : 'none';
         clearErr(form, cb.name);
         saveDraft();
-      });
-    });
-
-    // Declarations
-    form.querySelectorAll('input[data-decl]').forEach((cb) => {
+        maybeReevaluateConditionals();
+      })
+    );
+    form.querySelectorAll('input[data-decl]').forEach((cb) =>
       cb.addEventListener('change', () => {
         state.declarations[Number(cb.dataset.decl)] = cb.checked;
         cb.closest('.decl-item')?.classList.toggle('checked', cb.checked);
         const c = state.declarations.filter(Boolean).length;
         const badge = document.getElementById('decl-count');
-        if (badge) {
-          badge.textContent = `${c}/5 confirmed`;
-          badge.className = `badge ${c === 5 ? 'badge-open' : 'badge-slate'}`;
-        }
+        if (badge) { badge.textContent = `${c}/5 confirmed`; badge.className = `badge ${c === 5 ? 'badge-open' : 'badge-slate'}`; }
         if (c === 5) clearErr(form, 'declarations');
         saveDraft();
-      });
-    });
+      })
+    );
 
-    // File upload
     const fi = document.getElementById('cv-file-input');
     const uz = document.getElementById('upload-zone');
     if (fi && uz) {
-      fi.addEventListener('change', () => {
-        if (fi.files?.[0]) acceptCv(form, fi.files[0]);
-      });
+      fi.addEventListener('change', () => { if (fi.files?.[0]) acceptCv(form, fi.files[0]); });
       ['dragenter', 'dragover'].forEach((ev) => uz.addEventListener(ev, (e) => { e.preventDefault(); uz.classList.add('dragover'); }));
       ['dragleave', 'drop'].forEach((ev) => uz.addEventListener(ev, (e) => { e.preventDefault(); uz.classList.remove('dragover'); }));
-      uz.addEventListener('drop', (e) => {
-        const f = e.dataTransfer?.files?.[0];
-        if (f) acceptCv(form, f);
-      });
+      uz.addEventListener('drop', (e) => { if (e.dataTransfer?.files?.[0]) acceptCv(form, e.dataTransfer.files[0]); });
     }
-    document.getElementById('remove-cv-btn')?.addEventListener('click', () => {
-      state.cvFile = null;
-      renderApplyView();
-    });
-
-    document.getElementById('btn-prev')?.addEventListener('click', () => {
-      state.step = Math.max(0, state.step - 1);
-      saveDraft();
-      renderApplyView();
-    });
-    document.getElementById('btn-clear')?.addEventListener('click', () => {
-      if (confirm('Clear draft and reset the form?')) {
-        resetDraft();
-        renderApplyView();
-      }
-    });
+    document.getElementById('remove-cv-btn')?.addEventListener('click', () => { state.cvFile = null; renderApplyView(); });
+    document.getElementById('btn-prev')?.addEventListener('click', () => { state.step = Math.max(0, state.step - 1); saveDraft(); renderApplyView(); });
+    document.getElementById('btn-clear')?.addEventListener('click', () => { if (confirm('Clear draft and reset the form?')) { resetDraft(); renderApplyView(); } });
 
     form.addEventListener('submit', async (e) => {
       e.preventDefault();
@@ -965,7 +901,7 @@
         renderApplyView();
         return;
       }
-      await submitApplication(form);
+      await submitApplication();
     });
   }
 
@@ -996,39 +932,25 @@
   function validateFieldList(form, fields) {
     let bad = null;
     for (const f of fields) {
-      clearErr(form, f.name);
-      const val = state.values[f.name];
-      if (f.type === 'checkboxes') {
+      if (f.showIf && !evaluateCondition(f.showIf, state.values)) continue;
+      const name = f.id || f.name;
+      clearErr(form, name);
+      if (f.type === 'file') {
+        if (f.required && !state.extraFiles[name]) { setErr(form, name, 'Please attach a PDF file.'); bad = bad || name; }
+        continue;
+      }
+      const val = state.values[name];
+      if (f.type === 'checkbox' || f.type === 'checkboxes') {
         const arr = Array.isArray(val) ? val : [];
-        if (f.required && !arr.length) {
-          setErr(form, f.name, 'Please select at least one option.');
-          bad = bad || f.name;
-        } else if (arr.includes('Other') && !(state.otherTexts[f.name] || '').trim()) {
-          setErr(form, f.name, 'Please specify your Other selection.');
-          bad = bad || f.name;
-        }
+        if (f.required && !arr.length) { setErr(form, name, 'Please select at least one option.'); bad = bad || name; }
+        else if (arr.includes('Other') && !(state.otherTexts[name] || '').trim()) { setErr(form, name, 'Please specify your Other option.'); bad = bad || name; }
         continue;
       }
       const str = String(val ?? '').trim();
-      if (f.required && !str) {
-        setErr(form, f.name, 'This field is required.');
-        bad = bad || f.name;
-        continue;
-      }
+      if (f.required && !str) { setErr(form, name, 'This field is required.'); bad = bad || name; continue; }
       if (!str) continue;
-      if (f.type === 'email' && !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(str)) {
-        setErr(form, f.name, 'Enter a valid email address.');
-        bad = bad || f.name;
-      }
-      if (f.type === 'url') {
-        try {
-          const u = new URL(str);
-          if (!/^https?:$/.test(u.protocol)) throw new Error();
-        } catch {
-          setErr(form, f.name, 'Enter a valid URL starting with https://');
-          bad = bad || f.name;
-        }
-      }
+      if (f.type === 'email' && !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(str)) { setErr(form, name, 'Enter a valid email address.'); bad = bad || name; }
+      if (f.type === 'url' && !safeUrl(str)) { setErr(form, name, 'Enter a valid URL starting with https:// or http://'); bad = bad || name; }
     }
     if (bad) form.querySelector(`[data-field="${bad}"]`)?.scrollIntoView({ behavior: 'smooth', block: 'center' });
     return !bad;
@@ -1037,79 +959,68 @@
   function validateStep(form) {
     if (state.step === 0) {
       const ok = validateFieldList(form, [
-        { name: 'fullName', type: 'text', required: true },
-        { name: 'email', type: 'email', required: true },
-        { name: 'phone', type: 'tel', required: true },
-        { name: 'location', type: 'text', required: true },
-        { name: 'university', type: 'text', required: true },
-        { name: 'department', type: 'text', required: true },
-        { name: 'studyYear', type: 'select', required: true },
-        { name: 'linkedinUrl', type: 'url', required: false },
-        { name: 'githubUrl', type: 'url', required: false },
-        { name: 'portfolioUrl', type: 'url', required: false },
+        { id: 'fullName', type: 'text', required: true },
+        { id: 'email', type: 'email', required: true },
+        { id: 'phone', type: 'phone', required: true },
+        { id: 'location', type: 'text', required: true },
+        { id: 'university', type: 'text', required: true },
+        { id: 'department', type: 'text', required: true },
+        { id: 'studyYear', type: 'dropdown', required: true },
+        { id: 'linkedinUrl', type: 'url', required: false },
+        { id: 'githubUrl', type: 'url', required: false },
+        { id: 'portfolioUrl', type: 'url', required: false },
       ]);
       const needsSem = ['1st Year', '2nd Year', '3rd Year', '4th Year'].includes(state.values.studyYear);
-      if (needsSem && !state.values.semester) {
-        setErr(form, 'semester', 'Please select your current semester.');
-        return false;
-      }
+      if (needsSem && !state.values.semester) { setErr(form, 'semester', 'Please select your current semester.'); return false; }
       return ok;
     }
     if (state.step === 1) {
-      if (!state.roleId) {
-        setErr(form, 'roleId', 'Please select one internship position.');
-        return false;
-      }
+      if (!state.roleId) { setErr(form, 'roleId', 'Please select one internship position.'); return false; }
       return true;
     }
-    if (state.step === 2) return validateFieldList(form, ROLE_QUESTIONS[state.roleId] || []);
+    if (state.step === 2) return validateFieldList(form, state.activeFormCache[state.roleId]?.fields || []);
     if (state.step === 3) return validateFieldList(form, getAvailabilityQuestions());
     if (state.step === 4) {
       let ok = true;
-      if (!state.cvFile) {
-        setErr(form, 'cvFile', `Please upload your PDF CV/Resume (max ${MAX_PDF_MB} MB).`);
-        ok = false;
-      }
-      if (!state.declarations.every(Boolean)) {
-        setErr(form, 'declarations', 'Please confirm all 5 declaration statements.');
-        ok = false;
-      }
+      if (!state.cvFile) { setErr(form, 'cvFile', `Please upload your PDF CV/Resume (max ${MAX_PDF_MB} MB).`); ok = false; }
+      if (!state.declarations.every(Boolean)) { setErr(form, 'declarations', 'Please confirm all 5 declaration statements.'); ok = false; }
       return ok;
     }
     return true;
   }
 
-  async function submitApplication(form) {
-    if (!state.settings.applicationsOpen) {
-      showToast('Applications are currently closed.');
-      return;
-    }
-    if (!state.user) {
-      showToast('Please sign in and verify your email to submit your application.');
-      state.authTab = 'login';
-      navigate('auth');
-      return;
-    }
-    if (!state.user.verified) {
-      showToast('Please verify your email with the 6-digit code first.');
-      state.authTab = 'verify';
-      navigate('auth');
-      return;
-    }
+  async function submitApplication() {
+    if (!state.settings.applicationsOpen) return showToast('Applications are currently closed.');
+    if (!state.user) { showToast('Please sign in and verify your email first.'); state.authTab = 'login'; return navigate('auth'); }
+    if (!state.user.verified) { showToast('Please verify your email with the 6-digit code first.'); state.authTab = 'verify'; return navigate('auth'); }
 
     const btn = document.getElementById('btn-next');
     btn.disabled = true;
     btn.textContent = 'Submitting...';
 
-    const answers = {};
-    [...(ROLE_QUESTIONS[state.roleId] || []), ...getAvailabilityQuestions()].forEach((q) => {
-      const v = state.values[q.name];
-      answers[q.label] = Array.isArray(v)
-        ? v.map((x) => (x === 'Other' && state.otherTexts[q.name] ? `Other: ${state.otherTexts[q.name]}` : x)).join(', ')
-        : String(v ?? '').trim();
-    });
+    const formFields = state.activeFormCache[state.roleId]?.fields || [];
+    const answersById = {};
+    for (const f of formFields) {
+      if (f.type === 'checkbox') {
+        const arr = Array.isArray(state.values[f.id]) ? state.values[f.id] : [];
+        answersById[f.id] = arr.map((x) => (x === 'Other' && state.otherTexts[f.id] ? `Other: ${state.otherTexts[f.id]}` : x));
+      } else {
+        answersById[f.id] = state.values[f.id] ?? '';
+      }
+    }
 
-    const payload = {
+    const availabilityAnswers = {};
+    for (const q of getAvailabilityQuestions()) {
+      const v = state.values[q.id];
+      availabilityAnswers[q.label] = Array.isArray(v)
+        ? v.map((x) => (x === 'Other' && state.otherTexts[q.id] ? `Other: ${state.otherTexts[q.id]}` : x)).join(', ')
+        : String(v ?? '').trim();
+    }
+
+    const fd = new FormData();
+    fd.append('cv', state.cvFile);
+    Object.entries(state.extraFiles).forEach(([fieldId, file]) => fd.append(fieldId, file));
+    fd.append('payload', JSON.stringify({
       positionId: state.roleId,
       fullName: state.values.fullName,
       email: state.values.email,
@@ -1126,18 +1037,15 @@
       referralSource: state.values.referralSource,
       comments: state.comments,
       declarationsAccepted: true,
-      answers,
-    };
-
-    const fd = new FormData();
-    fd.append('cv', state.cvFile);
-    fd.append('payload', JSON.stringify(payload));
+      answersById,
+      availabilityAnswers,
+    }));
 
     try {
       const data = await api('/api/applications', { method: 'POST', body: fd });
       state.submittedReceipt = { ...data.application, emailSent: data.emailSent };
       localStorage.removeItem(DRAFT_KEY);
-      showToast(data.emailSent ? 'Application submitted and confirmation email sent.' : 'Application saved, but confirmation email could not be sent.');
+      showToast('Application submitted successfully!');
       renderApplyView();
     } catch (err) {
       showToast(err.message, 4500);
@@ -1147,7 +1055,7 @@
   }
 
   // ---------------------------------------------------------------------------
-  // VIEW 2: About Page & Interactive Role Specifications
+  // VIEW 2: About Page (Preserves Branding, Leadership Messages & Role Specs)
   // ---------------------------------------------------------------------------
   function renderAboutView() {
     const s = state.settings;
@@ -1161,31 +1069,18 @@
             <p style="margin:0 0 18px;font-size:0.97rem;color:#cbd5e1;line-height:1.68;">${esc(s.aboutSummary)}</p>
             <div style="display:flex;flex-wrap:wrap;gap:12px;">
               <button type="button" class="btn btn-primary" id="about-apply-btn">Start Your Application →</button>
-              <a class="btn btn-secondary" style="background:rgba(255,255,255,0.08);border-color:rgba(255,255,255,0.22);color:#fff;" href="mailto:${esc(s.officialEmail)}">Official Contact: ${esc(s.officialEmail)}</a>
+              <a class="btn btn-secondary" style="background:rgba(255,255,255,0.08);border-color:rgba(255,255,255,0.22);color:#fff;" href="${safeHrefAttr(`mailto:${s.officialEmail}`, true)}">Official Contact: ${esc(s.officialEmail)}</a>
             </div>
           </div>
-          <div class="hero-banner-frame">
-            <img src="assets/official-banner.jpg" alt="M-Square Devs Official Banner" />
-          </div>
+          <div class="hero-banner-frame"><img src="assets/official-banner.jpg" alt="M-Square Devs Official Banner" /></div>
         </div>
       </div>
 
       <div class="container-fluid">
         <div class="about-mv-grid">
-          <div class="mv-card">
-            <h3>🎯 Our Mission</h3>
-            <p>${esc(s.aboutMission)}</p>
-          </div>
-          <div class="mv-card">
-            <h3>🚀 Our Vision</h3>
-            <p>${esc(s.aboutVision)}</p>
-          </div>
-          <div class="mv-card">
-            <h3>📬 Official Contact</h3>
-            <p>For partnerships, official recruitment inquiries, and university collaborations:</p>
-            <p style="margin-top:8px;"><a href="mailto:${esc(s.officialEmail)}" style="font-weight:800;font-size:0.95rem;">${esc(s.officialEmail)}</a></p>
-            <p style="margin-top:6px;font-size:0.78rem;color:#64748b;">Location: ${esc(s.location)}</p>
-          </div>
+          <div class="mv-card"><h3>🎯 Our Mission</h3><p>${esc(s.aboutMission)}</p></div>
+          <div class="mv-card"><h3>🚀 Our Vision</h3><p>${esc(s.aboutVision)}</p></div>
+          <div class="mv-card"><h3>📬 Official Contact</h3><p>For partnerships, official recruitment inquiries, and university collaborations:</p><p style="margin-top:8px;"><a href="${safeHrefAttr(`mailto:${s.officialEmail}`, true)}" style="font-weight:800;font-size:0.95rem;">${esc(s.officialEmail)}</a></p><p style="margin-top:6px;font-size:0.78rem;color:#64748b;">Location: ${esc(s.location)}</p></div>
         </div>
 
         <section class="leadership-section" aria-labelledby="leadership-title">
@@ -1199,69 +1094,42 @@
               <div class="leadership-mark" aria-hidden="true">M²</div>
               <div class="leadership-quote-mark" aria-hidden="true">“</div>
               <blockquote>${esc(s.chairmanMessage || '')}</blockquote>
-              <div class="leadership-person">
-                <span class="leadership-avatar" aria-hidden="true">C</span>
-                <div>
-                  <strong>Company Chairman</strong>
-                  <span>Founder &amp; CEO</span>
-                </div>
-              </div>
+              <div class="leadership-person"><span class="leadership-avatar" aria-hidden="true">C</span><div><strong>Company Chairman</strong><span>Founder &amp; CEO</span></div></div>
             </article>
             <article class="leadership-card leadership-card-md">
               <div class="leadership-mark" aria-hidden="true">M²</div>
               <div class="leadership-quote-mark" aria-hidden="true">“</div>
               <blockquote>${esc(s.managingDirectorMessage || '')}</blockquote>
-              <div class="leadership-person">
-                <span class="leadership-avatar" aria-hidden="true">V</span>
-                <div>
-                  <strong>Vice Chairman</strong>
-                  <span>Co-Founder &amp; Managing Director</span>
-                </div>
-              </div>
+              <div class="leadership-person"><span class="leadership-avatar" aria-hidden="true">V</span><div><strong>Vice Chairman</strong><span>Co-Founder &amp; Managing Director</span></div></div>
             </article>
           </div>
         </section>
 
         <div class="dash-header" style="margin-top:10px;">
-          <div>
-            <h1>Internship Role Specifications</h1>
-            <p>Click any role card to inspect full requirements, responsibilities, tools, and learning outcomes.</p>
-          </div>
+          <div><h1>Internship Role Specifications</h1><p>Click any role card to inspect requirements, responsibilities, deadlines, and learning outcomes.</p></div>
         </div>
-
         <div class="role-spec-grid">
-          ${state.roles
-            .map(
-              (r) => `
-              <article class="role-spec-card" data-open-role="${esc(r.id)}" tabindex="0" role="button" aria-label="View specifications for ${esc(r.title)}">
-                <div style="display:flex;justify-content:space-between;align-items:center;">
-                  <div class="role-icon">${ROLE_ICONS[r.id] || ''}</div>
-                  <span class="badge ${r.open ? 'badge-open' : 'badge-closed'}">${r.open ? 'Open' : 'Closed'}</span>
-                </div>
-                <h3>${esc(r.title)}</h3>
-                <p>${esc(r.shortDesc)}</p>
-                <div class="tool-tags">
-                  ${(r.tools || []).slice(0, 4).map((t) => `<span class="tool-tag">${esc(t)}</span>`).join('')}
-                </div>
-                <div style="display:flex;justify-content:space-between;align-items:center;padding-top:6px;border-top:1px solid #f1f5f9;">
-                  <span style="font-size:0.78rem;font-weight:700;color:#4f46e5;">Section ${esc(r.sectionCode)}</span>
-                  <span style="font-size:0.83rem;font-weight:700;color:#2563eb;">View Full Details →</span>
-                </div>
-              </article>`
-            )
-            .join('')}
+          ${state.roles.map((r) => `
+            <article class="role-spec-card" data-open-role="${esc(r.id)}" tabindex="0" role="button">
+              <div style="display:flex;justify-content:space-between;align-items:center;">
+                <div class="role-icon">${ROLE_ICONS[r.id] || ''}</div>
+                <span class="badge ${r.open ? 'badge-open' : 'badge-closed'}">${esc(r.effectiveStatus || (r.open ? 'open' : 'closed'))}</span>
+              </div>
+              <h3>${esc(r.title)}</h3>
+              <p>${esc(r.shortDesc)}</p>
+              <div class="tool-tags">${(r.tools || []).slice(0, 4).map((t) => `<span class="tool-tag">${esc(t)}</span>`).join('')}</div>
+              <div style="display:flex;justify-content:space-between;align-items:center;padding-top:6px;border-top:1px solid #f1f5f9;">
+                <span style="font-size:0.78rem;font-weight:700;color:#4f46e5;">${r.closeAt ? `Closes ${esc(new Date(r.closeAt).toLocaleDateString())}` : `Section ${esc(r.sectionCode)}`}</span>
+                <span style="font-size:0.83rem;font-weight:700;color:#2563eb;">View Full Details →</span>
+              </div>
+            </article>`).join('')}
         </div>
       </div>`;
 
     document.getElementById('about-apply-btn').addEventListener('click', () => navigate('apply'));
     container.querySelectorAll('[data-open-role]').forEach((card) => {
       card.addEventListener('click', () => openRoleSpecModal(card.dataset.openRole));
-      card.addEventListener('keydown', (e) => {
-        if (e.key === 'Enter' || e.key === ' ') {
-          e.preventDefault();
-          openRoleSpecModal(card.dataset.openRole);
-        }
-      });
+      card.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openRoleSpecModal(card.dataset.openRole); } });
     });
   }
 
@@ -1270,68 +1138,86 @@
     if (!r) return;
     const s = state.settings;
     const ul = (items) => `<ul style="margin:6px 0 14px;padding-left:20px;font-size:0.9rem;color:#334155;">${(items || []).map((x) => `<li style="margin-bottom:5px;">${esc(x)}</li>`).join('')}</ul>`;
-
     openModal(
       r.title,
-      `Section ${r.sectionCode} • ${s.recruitmentType} • ${s.internshipDuration} • ${s.weeklyCommitment} • UNPAID`,
+      `Section ${r.sectionCode} • Form v${r.activeFormVersion || 1} • ${s.recruitmentType} • ${s.internshipDuration} • UNPAID`,
       `
         <p style="margin-top:0;font-size:0.94rem;color:#1e293b;">${esc(r.overview)}</p>
         <div class="callout callout-info"><strong>Note:</strong> ${esc(s.unpaidNotice)}</div>
-        <h4 style="margin:12px 0 4px;color:#091530;">✅ Key Requirements</h4>${ul(r.requirements)}
-        <h4 style="margin:12px 0 4px;color:#091530;">⭐ Preferred Skills (Optional)</h4>${ul(r.preferredSkills)}
-        <h4 style="margin:12px 0 4px;color:#091530;">🛠 Core Responsibilities</h4>${ul(r.responsibilities)}
-        <h4 style="margin:12px 0 6px;color:#091530;">🧰 Tools &amp; Technologies</h4>
-        <div class="tool-tags" style="margin-bottom:14px;">${(r.tools || []).map((t) => `<span class="tool-tag">${esc(t)}</span>`).join('')}</div>
-        <h4 style="margin:12px 0 4px;color:#091530;">🎓 Learning Outcomes</h4>${ul(r.outcomes)}
+        ${r.openAt || r.closeAt ? `<p style="font-size:0.84rem;color:#475569;">${r.openAt ? `<strong>Opens:</strong> ${esc(new Date(r.openAt).toLocaleString())} ` : ''}${r.closeAt ? `<strong>Deadline:</strong> ${esc(new Date(r.closeAt).toLocaleString())}` : ''}</p>` : ''}
+        <h4 style="margin:12px 0 4px;color:#091530;">Key Requirements</h4>${ul(r.requirements)}
+        <h4 style="margin:12px 0 4px;color:#091530;">Preferred Skills</h4>${ul(r.preferredSkills)}
+        <h4 style="margin:12px 0 4px;color:#091530;">Core Responsibilities</h4>${ul(r.responsibilities)}
+        <h4 style="margin:12px 0 6px;color:#091530;">Tools &amp; Technologies</h4><div class="tool-tags" style="margin-bottom:14px;">${(r.tools || []).map((t) => `<span class="tool-tag">${esc(t)}</span>`).join('')}</div>
+        <h4 style="margin:12px 0 4px;color:#091530;">Learning Outcomes</h4>${ul(r.outcomes)}
         <div style="display:flex;gap:10px;justify-content:flex-end;margin-top:18px;padding-top:14px;border-top:1px solid #e2e8f0;">
           <button type="button" class="btn btn-secondary" id="modal-close-role">Close</button>
-          ${
-            r.open && s.applicationsOpen
-              ? `<button type="button" class="btn btn-primary" id="modal-apply-role">Apply for ${esc(r.title)} →</button>`
-              : `<span class="badge badge-closed">Currently Closed</span>`
-          }
+          ${r.open && s.applicationsOpen ? `<button type="button" class="btn btn-primary" id="modal-apply-role">Apply for ${esc(r.title)} →</button>` : `<span class="badge badge-closed">Currently ${esc(r.effectiveStatus || 'closed')}</span>`}
         </div>`
     );
-
     document.getElementById('modal-close-role')?.addEventListener('click', closeModal);
-    document.getElementById('modal-apply-role')?.addEventListener('click', () => {
+    document.getElementById('modal-apply-role')?.addEventListener('click', async () => {
       closeModal();
       state.roleId = r.id;
-      state.step = Math.max(0, state.step === 2 ? 2 : 0);
+      try { await ensureRoleFormLoaded(r.id); } catch {}
       saveDraft();
       navigate('apply');
-      showToast(`${r.title} pre-selected!`);
     });
   }
 
   // ---------------------------------------------------------------------------
-  // VIEW 3: Authentication (Login / Register / 6-Digit Email OTP Verification)
+  // VIEW 3: Auth (Login, Register, 5-Min OTP, Password Reset, MFA Verification)
   // ---------------------------------------------------------------------------
   function renderAuthView() {
     const container = document.getElementById('view-auth');
     const s = state.settings;
     let cardHtml = '';
 
-    if (state.authTab === 'verify' && state.user) {
+    if (state.authTab === 'mfa' && state.user) {
+      cardHtml = `
+        <h2 style="margin:0 0 6px;color:#091530;">Two-Factor Verification</h2>
+        <p style="margin:0 0 14px;font-size:0.88rem;color:#475569;">Enter the 6-digit code from your authenticator app (or a one-time backup code).</p>
+        <div class="callout callout-error" id="auth-err" hidden></div>
+        <form id="mfa-verify-form" style="display:flex;flex-direction:column;gap:14px;">
+          <div class="field-group"><label class="field-label">Authenticator / Backup Code</label><input class="input" name="code" placeholder="123456 or XXXXX-XXXXX" required /></div>
+          <button type="submit" class="btn btn-primary" style="width:100%;">Verify &amp; Continue</button>
+          <button type="button" class="btn btn-secondary btn-sm" id="btn-mfa-logout">Sign Out</button>
+        </form>`;
+    } else if (state.authTab === 'verify' && state.user) {
       cardHtml = `
         <h2 style="margin:0 0 6px;color:#091530;">Verify Your Email</h2>
-        <p style="margin:0 0 14px;font-size:0.88rem;color:#475569;">
-          Hi <strong>${esc(state.user.firstName)}</strong>, enter the <strong>6-digit verification code</strong> sent to <strong>${esc(state.user.email)}</strong>.
-        </p>
-        ${state.emailConfigured
-          ? '<div class="callout callout-info">Check your inbox and spam folder for the six-digit verification code.</div>'
-          : `<div class="callout callout-warn">Email delivery is temporarily unavailable. Contact <a href="mailto:${esc(s.supportEmail)}">${esc(s.supportEmail)}</a> to restore verification access.</div>`}
+        <p style="margin:0 0 14px;font-size:0.88rem;color:#475569;">Hi <strong>${esc(state.user.firstName)}</strong>, enter the <strong>6-digit code</strong> sent to <strong>${esc(state.user.email)}</strong>. Code expires in <strong>5 minutes</strong>.</p>
         <form id="otp-form">
-          <div class="otp-inputs">
-            ${[0, 1, 2, 3, 4, 5].map((i) => `<input type="text" inputmode="numeric" maxlength="1" class="otp-digit" data-otp-idx="${i}" aria-label="Digit ${i + 1}" />`).join('')}
-          </div>
+          <div class="otp-inputs">${[0, 1, 2, 3, 4, 5].map((i) => `<input type="text" inputmode="numeric" maxlength="1" class="otp-digit" data-otp-idx="${i}" aria-label="Digit ${i + 1}" />`).join('')}</div>
           <div class="callout callout-error" id="auth-err" hidden></div>
           <button type="submit" class="btn btn-primary" style="width:100%;">Verify Email &amp; Continue</button>
         </form>
-        <div style="display:flex;justify-content:space-between;align-items:center;margin-top:14px;font-size:0.82rem;">
+        <div style="display:flex;justify-content:space-between;margin-top:14px;">
           <button type="button" class="btn btn-secondary btn-sm" id="btn-resend-otp">Resend Code</button>
           <button type="button" class="btn btn-secondary btn-sm" id="btn-otp-logout">Switch Account</button>
         </div>`;
+    } else if (state.authTab === 'forgot') {
+      cardHtml = `
+        <h2 style="margin:0 0 6px;color:#091530;">Reset Password</h2>
+        <p style="margin:0 0 16px;font-size:0.86rem;color:#64748b;">Enter your verified email to receive a 6-digit password reset code.</p>
+        <div class="callout callout-error" id="auth-err" hidden></div>
+        <form id="forgot-form" style="display:flex;flex-direction:column;gap:14px;">
+          <div class="field-group"><label class="field-label">Email Address</label><input class="input" name="email" type="email" required value="${esc(state.resetEmail)}" /></div>
+          <button type="submit" class="btn btn-primary" style="width:100%;">Send Reset Code</button>
+          <button type="button" class="btn btn-secondary btn-sm" data-auth-tab="login">← Back to Sign In</button>
+        </form>`;
+    } else if (state.authTab === 'reset') {
+      cardHtml = `
+        <h2 style="margin:0 0 6px;color:#091530;">Set New Password</h2>
+        <p style="margin:0 0 14px;font-size:0.86rem;color:#64748b;">Enter the 6-digit code sent to <strong>${esc(state.resetEmail)}</strong> and choose a strong password.</p>
+        <div class="callout callout-error" id="auth-err" hidden></div>
+        <form id="reset-form" style="display:flex;flex-direction:column;gap:14px;">
+          <input type="hidden" name="email" value="${esc(state.resetEmail)}" />
+          <div class="field-group"><label class="field-label">6-Digit Code</label><input class="input" name="code" maxlength="6" placeholder="123456" required /></div>
+          <div class="field-group"><label class="field-label">New Password</label><input class="input" name="newPassword" type="password" placeholder="Min 10 chars, upper/lower/number/symbol" required /></div>
+          <button type="submit" class="btn btn-primary" style="width:100%;">Reset Password</button>
+          <button type="button" class="btn btn-secondary btn-sm" data-auth-tab="login">← Back to Sign In</button>
+        </form>`;
     } else {
       const isReg = state.authTab === 'register';
       cardHtml = `
@@ -1340,17 +1226,15 @@
           <button type="button" class="auth-tab ${isReg ? 'active' : ''}" data-auth-tab="register">Create Account</button>
         </div>
         <h2 style="margin:0 0 6px;color:#091530;">${isReg ? 'Create Applicant Account' : 'Welcome Back'}</h2>
-        <p style="margin:0 0 18px;font-size:0.86rem;color:#64748b;">
-          ${isReg ? 'Register to receive a 6-digit email verification code and apply.' : 'Sign in to continue your application or access your authorized dashboard.'}
-        </p>
+        <p style="margin:0 0 18px;font-size:0.86rem;color:#64748b;">${isReg ? 'Use a strong password (10+ characters with uppercase, lowercase, number, and symbol).' : 'Sign in to continue your application or access your authorized dashboard.'}</p>
         <div class="callout callout-error" id="auth-err" hidden></div>
         <form id="auth-form" style="display:flex;flex-direction:column;gap:14px;">
           ${isReg ? `<div class="field-group"><label class="field-label">Full Name <span class="req">*</span></label><input class="input" name="name" placeholder="e.g., Ayesha Rahman" required /></div>` : ''}
           <div class="field-group"><label class="field-label">Email Address <span class="req">*</span></label><input class="input" name="email" type="email" placeholder="you@example.com" required /></div>
-          <div class="field-group"><label class="field-label">Password <span class="req">*</span></label><input class="input" name="password" type="password" placeholder="${isReg ? 'At least 6 characters' : 'Enter your password'}" required /></div>
+          <div class="field-group"><label class="field-label">Password <span class="req">*</span></label><input class="input" name="password" type="password" placeholder="${isReg ? 'Min 10 chars, Aa1!' : 'Enter your password'}" required /></div>
           <button type="submit" class="btn btn-primary" style="width:100%;margin-top:4px;">${isReg ? 'Register &amp; Send 6-Digit Code' : 'Sign In'}</button>
         </form>
-        `;
+        ${!isReg ? `<div style="text-align:center;margin-top:12px;"><button type="button" class="btn btn-secondary btn-sm" data-auth-tab="forgot">Forgot Password?</button></div>` : ''}`;
     }
 
     container.innerHTML = `
@@ -1360,152 +1244,125 @@
           <h1 style="margin:0;font-size:clamp(1.7rem,2.6vw,2.3rem);line-height:1.2;">${esc(s.companyName)}<br /><span style="color:#22d3ee;">${esc(s.recruitmentTitle)}</span></h1>
           <p style="margin:0;color:#cbd5e1;font-size:0.96rem;max-width:460px;">${esc(s.tagline)}</p>
           <ul style="margin:8px 0 0;padding-left:18px;color:#cbd5e1;font-size:0.88rem;line-height:1.8;">
-            <li>Secure email verification with a <strong>6-digit OTP code</strong></li>
-            <li>Automated confirmation email with your role’s full requirements</li>
-            <li>Track your submitted application status anytime</li>
-            <li>Role-protected HR Dashboard &amp; Admin Panel</li>
+            <li>Argon2id password security &amp; 5-minute single-use OTP verification</li>
+            <li>Optional TOTP Multi-Factor Authentication for HR &amp; Admin</li>
+            <li>Versioned dynamic applications &amp; protected CV downloads</li>
+            <li>Recruitment-scoped HR Dashboard &amp; Super Admin Panel</li>
           </ul>
         </div>
-        <div class="auth-form-pane">
-          <div class="auth-card">${cardHtml}</div>
-        </div>
+        <div class="auth-form-pane"><div class="auth-card">${cardHtml}</div></div>
       </div>`;
 
-    container.querySelectorAll('[data-auth-tab]').forEach((b) => {
-      b.addEventListener('click', () => {
-        state.authTab = b.dataset.authTab;
-        renderAuthView();
-      });
+    container.querySelectorAll('[data-auth-tab]').forEach((b) => b.addEventListener('click', () => { state.authTab = b.dataset.authTab; renderAuthView(); }));
+
+    document.getElementById('auth-form')?.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const errEl = document.getElementById('auth-err');
+      errEl.hidden = true;
+      const body = Object.fromEntries(new FormData(e.target).entries());
+      try {
+        if (state.authTab === 'register') {
+          const res = await api('/api/auth/register', { method: 'POST', body });
+          state.user = res.user; state.authTab = 'verify'; prefillFromUser(); syncShell(); renderAuthView(); showToast(res.message);
+        } else {
+          const res = await api('/api/auth/login', { method: 'POST', body });
+          state.user = res.user; state.mfaVerified = !res.mfaRequired; prefillFromUser();
+          if (res.mfaRequired) { state.authTab = 'mfa'; renderAuthView(); showToast('Please enter your MFA code.'); }
+          else if (res.needsVerification) { state.authTab = 'verify'; renderAuthView(); showToast('Please verify your email.'); }
+          else { showToast(`Welcome back, ${state.user.firstName}!`); navigate(state.user.role === 'admin' ? 'admin' : state.user.role === 'hr' ? 'hr' : 'apply'); }
+        }
+      } catch (err) { errEl.textContent = err.message; errEl.hidden = false; }
     });
 
-    const authForm = document.getElementById('auth-form');
-    if (authForm) {
-      authForm.addEventListener('submit', async (e) => {
-        e.preventDefault();
-        const errEl = document.getElementById('auth-err');
-        errEl.hidden = true;
-        const fd = new FormData(authForm);
-        const body = Object.fromEntries(fd.entries());
-        try {
-          if (state.authTab === 'register') {
-            const res = await api('/api/auth/register', { method: 'POST', body });
-            state.user = res.user;
-            state.authTab = 'verify';
-            prefillFromUser();
-            syncShell();
-            renderAuthView();
-            showToast(res.message);
-          } else {
-            const res = await api('/api/auth/login', { method: 'POST', body });
-            state.user = res.user;
-            prefillFromUser();
-            if (res.needsVerification) {
-              state.authTab = 'verify';
-              renderAuthView();
-              showToast('Please verify your email to continue.');
-            } else {
-              showToast(`Welcome back, ${state.user.firstName}!`);
-              navigate(state.user.role === 'admin' ? 'admin' : state.user.role === 'hr' ? 'hr' : 'apply');
-            }
-          }
-        } catch (err) {
-          errEl.textContent = err.message;
-          errEl.hidden = false;
-        }
-      });
-    }
+    document.getElementById('mfa-verify-form')?.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const errEl = document.getElementById('auth-err');
+      errEl.hidden = true;
+      try {
+        const res = await api('/api/auth/mfa/verify', { method: 'POST', body: { code: e.target.code.value } });
+        state.mfaVerified = true; state.user = res.user;
+        showToast('MFA verified!');
+        navigate(state.user.role === 'admin' ? 'admin' : state.user.role === 'hr' ? 'hr' : 'apply');
+      } catch (err) { errEl.textContent = err.message; errEl.hidden = false; }
+    });
+    document.getElementById('btn-mfa-logout')?.addEventListener('click', handleLogout);
+
+    document.getElementById('forgot-form')?.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      state.resetEmail = e.target.email.value.trim();
+      const res = await api('/api/auth/forgot-password', { method: 'POST', body: { email: state.resetEmail } });
+      showToast(res.message);
+      state.authTab = 'reset';
+      renderAuthView();
+    });
+
+    document.getElementById('reset-form')?.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const errEl = document.getElementById('auth-err');
+      errEl.hidden = true;
+      try {
+        const res = await api('/api/auth/reset-password', { method: 'POST', body: Object.fromEntries(new FormData(e.target).entries()) });
+        showToast(res.message);
+        state.authTab = 'login';
+        renderAuthView();
+      } catch (err) { errEl.textContent = err.message; errEl.hidden = false; }
+    });
 
     const otpForm = document.getElementById('otp-form');
     if (otpForm) {
       const inputs = Array.from(otpForm.querySelectorAll('.otp-digit'));
       inputs[0]?.focus();
       inputs.forEach((inp, i) => {
-        inp.addEventListener('input', () => {
-          inp.value = inp.value.replace(/\D/g, '').slice(0, 1);
-          if (inp.value && inputs[i + 1]) inputs[i + 1].focus();
-        });
-        inp.addEventListener('keydown', (e) => {
-          if (e.key === 'Backspace' && !inp.value && inputs[i - 1]) inputs[i - 1].focus();
-        });
-        inp.addEventListener('paste', (e) => {
-          const text = (e.clipboardData?.getData('text') || '').replace(/\D/g, '').slice(0, 6);
-          if (text) {
-            e.preventDefault();
-            text.split('').forEach((ch, idx) => { if (inputs[idx]) inputs[idx].value = ch; });
-            inputs[Math.min(text.length, 5)]?.focus();
-          }
-        });
+        inp.addEventListener('input', () => { inp.value = inp.value.replace(/\D/g, '').slice(0, 1); if (inp.value && inputs[i + 1]) inputs[i + 1].focus(); });
+        inp.addEventListener('keydown', (e) => { if (e.key === 'Backspace' && !inp.value && inputs[i - 1]) inputs[i - 1].focus(); });
       });
-
       otpForm.addEventListener('submit', async (e) => {
         e.preventDefault();
-        const errEl = document.getElementById('auth-err');
-        errEl.hidden = true;
-        const code = inputs.map((x) => x.value).join('');
+        const errEl = document.getElementById('auth-err'); errEl.hidden = true;
         try {
-          const res = await api('/api/auth/verify-otp', { method: 'POST', body: { code } });
-          state.user = res.user;
-          prefillFromUser();
-          showToast(res.message);
-          navigate('apply');
-        } catch (err) {
-          errEl.textContent = err.message;
-          errEl.hidden = false;
-        }
+          const res = await api('/api/auth/verify-otp', { method: 'POST', body: { code: inputs.map((x) => x.value).join('') } });
+          state.user = res.user; prefillFromUser(); showToast(res.message); navigate('apply');
+        } catch (err) { errEl.textContent = err.message; errEl.hidden = false; }
       });
-
       document.getElementById('btn-resend-otp')?.addEventListener('click', async () => {
-        try {
-          const res = await api('/api/auth/resend-otp', { method: 'POST' });
-          showToast(res.message);
-        } catch (err) {
-          showToast(err.message);
-        }
+        try { const res = await api('/api/auth/resend-otp', { method: 'POST' }); showToast(res.message); }
+        catch (err) { showToast(err.message); }
       });
-
       document.getElementById('btn-otp-logout')?.addEventListener('click', handleLogout);
     }
   }
 
   // ---------------------------------------------------------------------------
-  // VIEW 4: My Applications (Applicant Self-Service)
+  // VIEW 4: My Applications
   // ---------------------------------------------------------------------------
   async function renderMyApplicationsView() {
     const container = document.getElementById('view-my');
+    if (!state.user?.verified) {
+      container.innerHTML = `<div class="container-fluid"><div class="callout callout-warn">Please verify your email address first to view your applications. <button type="button" class="btn btn-primary btn-sm" id="my-verify-btn">Verify Now</button></div></div>`;
+      document.getElementById('my-verify-btn')?.addEventListener('click', () => { state.authTab = 'verify'; navigate('auth'); });
+      return;
+    }
     container.innerHTML = `<div class="container-fluid"><div class="empty-state">Loading your applications...</div></div>`;
     try {
       const { applications } = await api('/api/applications/mine');
       container.innerHTML = `
         <div class="container-fluid">
           <div class="dash-header">
-            <div>
-              <h1>My Applications</h1>
-              <p>Welcome, ${esc(state.user?.firstName || '')}. Track your internship submissions and review status.</p>
+            <div><h1>My Applications</h1><p>Welcome, ${esc(state.user.firstName)}. Track your internship submissions and review status.</p></div>
+            <div style="display:flex;gap:8px;">
+              <button type="button" class="btn btn-secondary btn-sm" id="my-logout-all">Sign Out All Devices</button>
+              <button type="button" class="btn btn-primary" id="my-apply-new">+ New Application</button>
             </div>
-            <button type="button" class="btn btn-primary" id="my-apply-new">+ New Application</button>
           </div>
-          ${
-            applications.length
-              ? `<div class="table-card"><table class="data-table">
-                  <thead><tr><th>Ref ID</th><th>Position</th><th>Academic Info</th><th>CV</th><th>Status</th><th>Submitted</th></tr></thead>
-                  <tbody>${applications
-                    .map(
-                      (a) => `<tr>
-                        <td><strong>${esc(a.refId)}</strong></td>
-                        <td><strong>${esc(a.positionTitle)}</strong></td>
-                        <td>${esc(a.academicSystem === 'tri' ? 'Tri' : 'Dual')} • ${esc(a.studyYear)} ${esc(a.semester)}</td>
-                        <td><a href="/api/applications/${encodeURIComponent(a.refId)}/cv" target="_blank" rel="noopener">View PDF</a></td>
-                        <td><span class="badge ${statusBadge(a.status)}">${esc(a.status)}</span></td>
-                        <td>${esc(new Date(a.submittedAt).toLocaleDateString())}</td>
-                      </tr>`
-                    )
-                    .join('')}</tbody>
-                </table></div>`
-              : `<div class="card"><div class="empty-state">You have not submitted any application yet.</div></div>`
-          }
+          ${applications.length
+            ? `<div class="table-card"><table class="data-table"><thead><tr><th>Ref ID</th><th>Position</th><th>Academic Info</th><th>CV</th><th>Status</th><th>Submitted</th></tr></thead><tbody>${applications.map((a) => `<tr><td><strong>${esc(a.refId)}</strong></td><td><strong>${esc(a.positionTitle)}</strong> <span class="badge badge-indigo">v${esc(a.formVersion || 1)}</span></td><td>${esc(a.academicSystem === 'tri' ? 'Tri' : 'Dual')} • ${esc(a.studyYear)} ${esc(a.semester)}</td><td><a href="/api/applications/${encodeURIComponent(a.refId)}/cv" rel="noopener">Download PDF</a></td><td><span class="badge ${statusBadge(a.status)}">${esc(a.status)}</span></td><td>${esc(new Date(a.submittedAt).toLocaleDateString())}</td></tr>`).join('')}</tbody></table></div>`
+            : `<div class="card"><div class="empty-state">You have not submitted any application yet.</div></div>`}
         </div>`;
-      document.getElementById('my-apply-new').addEventListener('click', () => {
-        resetDraft();
+      document.getElementById('my-apply-new').addEventListener('click', () => { resetDraft(); navigate('apply'); });
+      document.getElementById('my-logout-all').addEventListener('click', async () => {
+        await api('/api/auth/logout-all', { method: 'POST' });
+        state.user = null;
+        showToast('Signed out from all devices.');
         navigate('apply');
       });
     } catch (err) {
@@ -1514,35 +1371,41 @@
   }
 
   function statusBadge(st) {
-    return (
-      { New: 'badge-blue', Shortlisted: 'badge-indigo', Interview: 'badge-cyan', Selected: 'badge-open', Rejected: 'badge-closed' }[st] ||
-      'badge-slate'
-    );
+    return ({ New: 'badge-blue', Shortlisted: 'badge-indigo', Interview: 'badge-cyan', Selected: 'badge-open', Rejected: 'badge-closed' }[st] || 'badge-slate');
   }
 
   // ---------------------------------------------------------------------------
-  // VIEW 5: HR Dashboard (Admin + Admin-Granted HR Staff ONLY)
+  // VIEW 5: HR Dashboard (Scoped to Assigned Recruitments + Pagination + Notes + Interviews)
   // ---------------------------------------------------------------------------
   async function renderHrView() {
     const container = document.getElementById('view-hr');
-    const { search, role, status } = state.hrFilters;
-    const qs = new URLSearchParams({ ...(search && { search }), ...(role && { role }), ...(status && { status }) });
+    const f = state.hrFilters;
+    const qs = new URLSearchParams({ page: String(f.page || 1), limit: '15' });
+    if (f.search) qs.set('search', f.search);
+    if (f.role) qs.set('role', f.role);
+    if (f.status) qs.set('status', f.status);
+    if (f.academicSystem) qs.set('academicSystem', f.academicSystem);
+    if (f.minScore !== '') qs.set('minScore', f.minScore);
+    if (f.maxScore !== '') qs.set('maxScore', f.maxScore);
 
     try {
       const data = await api(`/api/hr/applications?${qs}`);
       const c = data.counts;
+      const p = data.pagination;
+      const exportUrl = `/api/hr/export.csv${f.role ? `?role=${encodeURIComponent(f.role)}` : ''}`;
+
       container.innerHTML = `
         <div class="container-fluid">
           <div class="dash-header">
             <div>
               <h1>HR Recruitment Dashboard</h1>
-              <p>Authorized access for Admins &amp; HR staff • Review candidates, update stages, score (0–10), and export CSV.</p>
+              <p>${state.user.role === 'admin' ? 'Full Access (Super Admin)' : `Assigned Roles: ${data.roles.map((r) => esc(r.title)).join(', ') || 'None assigned yet'}`}</p>
             </div>
-            <a class="btn btn-primary" href="/api/hr/export.csv">Export CSV</a>
+            <a class="btn btn-primary" href="${esc(exportUrl)}">Export Authorized CSV</a>
           </div>
-
+          ${data.roles.length === 0 ? `<div class="callout callout-warn">No recruitment roles are assigned to your HR account yet. Ask an Administrator to assign positions in Admin Panel → Users &amp; Access.</div>` : ''}
           <div class="kpi-grid">
-            <div class="kpi-card highlight"><span class="kpi-label">Total Applications</span><div class="kpi-value">${c.total}</div></div>
+            <div class="kpi-card highlight"><span class="kpi-label">Scoped Total</span><div class="kpi-value">${c.total}</div></div>
             <div class="kpi-card"><span class="kpi-label">New</span><div class="kpi-value">${c.byStatus.New || 0}</div></div>
             <div class="kpi-card"><span class="kpi-label">Shortlisted</span><div class="kpi-value">${c.byStatus.Shortlisted || 0}</div></div>
             <div class="kpi-card"><span class="kpi-label">Interview</span><div class="kpi-value">${c.byStatus.Interview || 0}</div></div>
@@ -1552,61 +1415,49 @@
 
           <div class="toolbar">
             <div class="toolbar-left">
-              <input type="text" class="input" id="hr-q" placeholder="Search name, email, ref, university..." value="${esc(search)}" />
-              <select class="select" id="hr-role">
-                <option value="">All Roles</option>
-                ${state.roles.map((r) => `<option value="${esc(r.id)}" ${role === r.id ? 'selected' : ''}>${esc(r.title)} (${c.byRole[r.id] || 0})</option>`).join('')}
-              </select>
-              <select class="select" id="hr-status">
-                <option value="">All Statuses</option>
-                ${['New', 'Shortlisted', 'Interview', 'Selected', 'Rejected'].map((st) => `<option value="${st}" ${status === st ? 'selected' : ''}>${st}</option>`).join('')}
-              </select>
+              <input type="text" class="input" id="hr-q" placeholder="Search name, email, ref..." value="${esc(f.search)}" />
+              <select class="select" id="hr-role"><option value="">All Assigned Roles</option>${data.roles.map((r) => `<option value="${esc(r.id)}" ${f.role === r.id ? 'selected' : ''}>${esc(r.title)} (${c.byRole[r.id] || 0})</option>`).join('')}</select>
+              <select class="select" id="hr-status"><option value="">All Statuses</option>${['New', 'Shortlisted', 'Interview', 'Selected', 'Rejected'].map((st) => `<option value="${st}" ${f.status === st ? 'selected' : ''}>${st}</option>`).join('')}</select>
+              <select class="select" id="hr-acad" style="max-width:140px;"><option value="">Dual / Tri</option><option value="dual" ${f.academicSystem === 'dual' ? 'selected' : ''}>Dual (1–8)</option><option value="tri" ${f.academicSystem === 'tri' ? 'selected' : ''}>Tri (1–12)</option></select>
+              <input type="number" class="input" id="hr-min-score" placeholder="Min Score" min="0" max="10" style="max-width:110px;" value="${esc(f.minScore)}" />
             </div>
             <button type="button" class="btn btn-secondary btn-sm" id="hr-refresh">Refresh</button>
           </div>
 
           <div class="table-card">
-            ${
-              data.applications.length
-                ? `<table class="data-table">
-                    <thead><tr><th>Ref / Date</th><th>Applicant</th><th>Role</th><th>University / System</th><th>Score</th><th>Status</th><th>Actions</th></tr></thead>
-                    <tbody>${data.applications
-                      .map(
-                        (a) => `<tr>
-                          <td><strong>${esc(a.refId)}</strong><br /><small style="color:#64748b;">${esc(new Date(a.submittedAt).toLocaleDateString())}</small></td>
-                          <td><strong>${esc(a.fullName)}</strong><br /><small style="color:#64748b;">${esc(a.email)}</small></td>
-                          <td><span class="badge badge-blue">${esc(a.positionTitle)}</span></td>
-                          <td>${esc(a.university)}<br /><small style="color:#64748b;">${esc(a.academicSystem === 'tri' ? 'Tri' : 'Dual')} • ${esc(a.studyYear)} ${esc(a.semester)}</small></td>
-                          <td><strong>${a.score !== null && a.score !== undefined ? `${a.score}/10` : '—'}</strong></td>
-                          <td><span class="badge ${statusBadge(a.status)}">${esc(a.status)}</span></td>
-                          <td style="white-space:nowrap;">
-                            <button type="button" class="btn btn-secondary btn-sm" data-review-ref="${esc(a.refId)}">Review</button>
-                            ${state.user.role === 'admin' ? `<button type="button" class="btn btn-danger btn-sm" data-del-app="${esc(a.refId)}">Delete</button>` : ''}
-                          </td>
-                        </tr>`
-                      )
-                      .join('')}</tbody>
-                  </table>`
-                : `<div class="empty-state">No applications found matching your filters.</div>`
-            }
+            ${data.applications.length
+              ? `<table class="data-table"><thead><tr><th>Ref / Date</th><th>Applicant</th><th>Role</th><th>University / System</th><th>Score</th><th>Status</th><th>Actions</th></tr></thead><tbody>${data.applications.map((a) => `<tr><td><strong>${esc(a.refId)}</strong><br /><small style="color:#64748b;">${esc(new Date(a.submittedAt).toLocaleDateString())}</small></td><td><strong>${esc(a.fullName)}</strong><br /><small style="color:#64748b;">${esc(a.email)}</small></td><td><span class="badge badge-blue">${esc(a.positionTitle)}</span> <span class="badge badge-indigo">v${esc(a.formVersion || 1)}</span></td><td>${esc(a.university)}<br /><small style="color:#64748b;">${esc(a.academicSystem === 'tri' ? 'Tri' : 'Dual')} • ${esc(a.studyYear)} ${esc(a.semester)}</small></td><td><strong>${a.score !== null && a.score !== undefined ? `${esc(a.score)}/10` : '—'}</strong></td><td><span class="badge ${statusBadge(a.status)}">${esc(a.status)}</span></td><td style="white-space:nowrap;"><button type="button" class="btn btn-secondary btn-sm" data-review-ref="${esc(a.refId)}">Review</button>${state.user.role === 'admin' ? ` <button type="button" class="btn btn-danger btn-sm" data-del-app="${esc(a.refId)}">Delete</button>` : ''}</td></tr>`).join('')}</tbody></table>`
+              : `<div class="empty-state">No applications match your filters.</div>`}
+          </div>
+
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-top:14px;font-size:0.84rem;color:#475569;">
+            <span>Showing page <strong>${p.page}</strong> of <strong>${p.totalPages}</strong> (${p.total} matching)</span>
+            <div style="display:flex;gap:8px;">
+              <button type="button" class="btn btn-secondary btn-sm" id="hr-prev-pg" ${p.page <= 1 ? 'disabled' : ''}>← Prev</button>
+              <button type="button" class="btn btn-secondary btn-sm" id="hr-next-pg" ${p.page >= p.totalPages ? 'disabled' : ''}>Next →</button>
+            </div>
           </div>
         </div>`;
 
-      document.getElementById('hr-q')?.addEventListener('change', (e) => { state.hrFilters.search = e.target.value; renderHrView(); });
-      document.getElementById('hr-role')?.addEventListener('change', (e) => { state.hrFilters.role = e.target.value; renderHrView(); });
-      document.getElementById('hr-status')?.addEventListener('change', (e) => { state.hrFilters.status = e.target.value; renderHrView(); });
+      document.getElementById('hr-q')?.addEventListener('change', (e) => { f.search = e.target.value; f.page = 1; renderHrView(); });
+      document.getElementById('hr-role')?.addEventListener('change', (e) => { f.role = e.target.value; f.page = 1; renderHrView(); });
+      document.getElementById('hr-status')?.addEventListener('change', (e) => { f.status = e.target.value; f.page = 1; renderHrView(); });
+      document.getElementById('hr-acad')?.addEventListener('change', (e) => { f.academicSystem = e.target.value; f.page = 1; renderHrView(); });
+      document.getElementById('hr-min-score')?.addEventListener('change', (e) => { f.minScore = e.target.value; f.page = 1; renderHrView(); });
       document.getElementById('hr-refresh')?.addEventListener('click', renderHrView);
+      document.getElementById('hr-prev-pg')?.addEventListener('click', () => { f.page = Math.max(1, f.page - 1); renderHrView(); });
+      document.getElementById('hr-next-pg')?.addEventListener('click', () => { f.page = Math.min(p.totalPages, f.page + 1); renderHrView(); });
       container.querySelectorAll('[data-review-ref]').forEach((b) =>
-        b.addEventListener('click', () => openHrReviewModal(data.applications.find((x) => x.refId === b.dataset.reviewRef)))
+        b.addEventListener('click', async () => {
+          try { const { application } = await api(`/api/hr/applications/${encodeURIComponent(b.dataset.reviewRef)}`); openHrReviewModal(application); }
+          catch (err) { showToast(err.message); }
+        })
       );
       container.querySelectorAll('[data-del-app]').forEach((b) =>
         b.addEventListener('click', async () => {
           if (!confirm('Delete this application and its uploaded PDF permanently?')) return;
-          try {
-            await api(`/api/hr/applications/${encodeURIComponent(b.dataset.delApp)}`, { method: 'DELETE' });
-            showToast('Application deleted');
-            renderHrView();
-          } catch (err) { showToast(err.message); }
+          try { await api(`/api/hr/applications/${encodeURIComponent(b.dataset.delApp)}`, { method: 'DELETE' }); showToast('Application deleted'); renderHrView(); }
+          catch (err) { showToast(err.message); }
         })
       );
     } catch (err) {
@@ -1617,105 +1468,123 @@
   function openHrReviewModal(a) {
     if (!a) return;
     const links = [
-      a.linkedinUrl ? `<a href="${esc(a.linkedinUrl)}" target="_blank" rel="noopener" class="badge badge-blue">LinkedIn ↗</a>` : '',
-      a.githubUrl ? `<a href="${esc(a.githubUrl)}" target="_blank" rel="noopener" class="badge badge-slate">GitHub ↗</a>` : '',
-      a.portfolioUrl ? `<a href="${esc(a.portfolioUrl)}" target="_blank" rel="noopener" class="badge badge-indigo">Portfolio ↗</a>` : '',
-      `<a href="/api/applications/${encodeURIComponent(a.refId)}/cv" target="_blank" rel="noopener" class="badge badge-cyan">Open PDF CV ↗</a>`,
+      safeUrl(a.linkedinUrl) ? `<a href="${safeHrefAttr(a.linkedinUrl)}" target="_blank" rel="noopener noreferrer" class="badge badge-blue">LinkedIn ↗</a>` : '',
+      safeUrl(a.githubUrl) ? `<a href="${safeHrefAttr(a.githubUrl)}" target="_blank" rel="noopener noreferrer" class="badge badge-slate">GitHub ↗</a>` : '',
+      safeUrl(a.portfolioUrl) ? `<a href="${safeHrefAttr(a.portfolioUrl)}" target="_blank" rel="noopener noreferrer" class="badge badge-indigo">Portfolio ↗</a>` : '',
+      `<a href="/api/applications/${encodeURIComponent(a.refId)}/cv" rel="noopener" class="badge badge-cyan">Download PDF CV ↓</a>`,
     ].filter(Boolean).join(' ');
+
+    const historyHtml = (a.statusHistory || []).slice().reverse().map((h) => `<li style="font-size:0.82rem;margin-bottom:4px;"><strong>${esc(h.from || 'Start')} → ${esc(h.to)}</strong> by ${esc(h.byName)} <span style="color:#64748b;">(${esc(new Date(h.at).toLocaleString())})</span>${h.reason ? ` — ${esc(h.reason)}` : ''}</li>`).join('');
+    const notesHtml = (a.internalNotes || []).slice().reverse().map((n) => `<div style="padding:8px 10px;background:#fff;border:1px solid #e2e8f0;border-radius:8px;font-size:0.83rem;margin-bottom:6px;"><strong>${esc(n.authorName)}</strong> <span style="color:#64748b;font-size:0.74rem;">${esc(new Date(n.createdAt).toLocaleString())}</span><div>${esc(n.text)}</div></div>`).join('') || '<p class="field-help">No private internal notes yet.</p>';
+    const interviewsHtml = (a.interviews || []).map((iv) => `<div style="padding:8px 10px;background:#eff6ff;border:1px solid #bfdbfe;border-radius:8px;font-size:0.83rem;margin-bottom:6px;"><strong>${esc(new Date(iv.scheduledFor).toLocaleString())}</strong> by ${esc(iv.interviewerName)}${safeUrl(iv.meetingLink) ? ` • <a href="${safeHrefAttr(iv.meetingLink)}" target="_blank" rel="noopener noreferrer">Meeting Link ↗</a>` : ''}${iv.notes ? `<div>${esc(iv.notes)}</div>` : ''}</div>`).join('');
 
     openModal(
       `${a.fullName} — ${a.positionTitle}`,
-      `${a.refId} • ${a.email} • ${a.phone}`,
+      `${a.refId} • Form v${a.formVersion || 1} • ${a.email} • ${a.phone}`,
       `
         <div style="display:flex;flex-wrap:wrap;gap:8px;margin-bottom:14px;">${links}</div>
         <div class="callout callout-info" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:10px;align-items:end;">
-          <div class="field-group">
-            <label class="field-label">Status</label>
-            <select id="rv-status" class="select">
-              ${['New', 'Shortlisted', 'Interview', 'Selected', 'Rejected'].map((st) => `<option value="${st}" ${a.status === st ? 'selected' : ''}>${st}</option>`).join('')}
-            </select>
-          </div>
-          <div class="field-group">
-            <label class="field-label">Score (0–10)</label>
-            <input id="rv-score" type="number" min="0" max="10" step="0.5" class="input" value="${a.score ?? ''}" placeholder="e.g. 8" />
-          </div>
-          <div class="field-group" style="grid-column:1/-1;">
-            <label class="field-label">Reviewer Notes</label>
-            <textarea id="rv-notes" class="textarea" style="min-height:68px;" placeholder="Strengths, portfolio comments, interview notes...">${esc(a.reviewerNotes || '')}</textarea>
-          </div>
+          <div class="field-group"><label class="field-label">Status</label><select id="rv-status" class="select">${['New', 'Shortlisted', 'Interview', 'Selected', 'Rejected'].map((st) => `<option value="${st}" ${a.status === st ? 'selected' : ''}>${st}</option>`).join('')}</select></div>
+          <div class="field-group"><label class="field-label">Score (0–10)</label><input id="rv-score" type="number" min="0" max="10" step="0.5" class="input" value="${esc(a.score ?? '')}" /></div>
+          <div class="field-group"><label class="field-label">Status Reason</label><input id="rv-reason" class="input" placeholder="Optional note for history..." /></div>
+          <div class="field-group" style="grid-column:1/-1;"><label class="field-label">Review Summary</label><textarea id="rv-notes" class="textarea" style="min-height:60px;">${esc(a.reviewerNotes || '')}</textarea></div>
           <div><button type="button" class="btn btn-primary btn-sm" id="rv-save">Save Review</button></div>
         </div>
+
+        <h4 style="margin:14px 0 6px;color:#091530;">🔒 Private HR Internal Notes (Never shown to applicant)</h4>
+        ${notesHtml}
+        <div style="display:flex;gap:8px;margin-bottom:14px;"><input id="rv-internal-note" class="input" placeholder="Add private note..." /><button type="button" class="btn btn-secondary btn-sm" id="rv-add-note">Add Note</button></div>
+
+        <h4 style="margin:14px 0 6px;color:#091530;">📅 Interview Scheduling</h4>
+        ${interviewsHtml}
+        <div style="display:grid;grid-template-columns:1fr 1fr auto;gap:8px;margin-bottom:14px;">
+          <input id="iv-time" type="datetime-local" class="input" />
+          <input id="iv-link" type="url" class="input" placeholder="Meeting link (https://...)" />
+          <button type="button" class="btn btn-secondary btn-sm" id="iv-schedule">Schedule</button>
+        </div>
+
+        <h4 style="margin:14px 0 6px;color:#091530;">🕒 Status History</h4>
+        <ul style="padding-left:18px;margin:0 0 14px;">${historyHtml || '<li>Submitted</li>'}</ul>
+
+        <h4 style="margin:14px 0 6px;color:#091530;">✉ Notify Applicant</h4>
+        <div style="display:flex;flex-direction:column;gap:8px;margin-bottom:16px;">
+          <input id="nf-subj" class="input" placeholder="Email subject..." value="Update on your M-Square Devs application (${esc(a.refId)})" />
+          <textarea id="nf-msg" class="textarea" style="min-height:64px;" placeholder="Message addressed to ${esc(a.firstName)}..."></textarea>
+          <button type="button" class="btn btn-secondary btn-sm" id="nf-send" style="width:fit-content;">Send Notification Email</button>
+        </div>
+
+        <h4 style="margin:14px 0 6px;color:#091530;">📋 Application Answers</h4>
         <div class="detail-grid">
           <div class="detail-cell"><small>University &amp; Department</small><div>${esc(a.university)} — ${esc(a.department)}</div></div>
           <div class="detail-cell"><small>Academic System</small><div>${esc(a.academicSystemLabel)}<br/>${esc(a.studyYear)} • ${esc(a.semester)}</div></div>
-          <div class="detail-cell"><small>Location</small><div>${esc(a.location)}</div></div>
-          <div class="detail-cell"><small>Referral Source</small><div>${esc(a.referralSource || '—')}</div></div>
-          ${Object.entries(a.answers || {})
-            .map(([q, v]) => `<div class="detail-cell ${String(v).length > 60 ? 'full' : ''}"><small>${esc(q)}</small><div>${esc(v || '—')}</div></div>`)
-            .join('')}
+          ${Object.entries(a.answers || {}).map(([q, v]) => `<div class="detail-cell ${String(v).length > 60 ? 'full' : ''}"><small>${esc(q)}</small><div>${esc(v || '—')}</div></div>`).join('')}
           ${a.comments ? `<div class="detail-cell full"><small>Additional Comments</small><div>${esc(a.comments)}</div></div>` : ''}
         </div>`
     );
 
     document.getElementById('rv-save').addEventListener('click', async () => {
       try {
-        await api(`/api/hr/applications/${encodeURIComponent(a.refId)}`, {
-          method: 'PATCH',
-          body: {
-            status: document.getElementById('rv-status').value,
-            score: document.getElementById('rv-score').value,
-            reviewerNotes: document.getElementById('rv-notes').value,
-          },
-        });
-        showToast('Review saved');
-        closeModal();
-        renderHrView();
-      } catch (err) {
-        showToast(err.message);
-      }
+        await api(`/api/hr/applications/${encodeURIComponent(a.refId)}`, { method: 'PATCH', body: { status: document.getElementById('rv-status').value, score: document.getElementById('rv-score').value, statusReason: document.getElementById('rv-reason').value, reviewerNotes: document.getElementById('rv-notes').value } });
+        showToast('Review saved'); closeModal(); renderHrView();
+      } catch (err) { showToast(err.message); }
+    });
+    document.getElementById('rv-add-note').addEventListener('click', async () => {
+      const text = document.getElementById('rv-internal-note').value.trim();
+      if (!text) return;
+      try {
+        await api(`/api/hr/applications/${encodeURIComponent(a.refId)}/notes`, { method: 'POST', body: { text } });
+        showToast('Private note added');
+        const { application } = await api(`/api/hr/applications/${encodeURIComponent(a.refId)}`);
+        openHrReviewModal(application);
+      } catch (err) { showToast(err.message); }
+    });
+    document.getElementById('iv-schedule').addEventListener('click', async () => {
+      try {
+        await api(`/api/hr/applications/${encodeURIComponent(a.refId)}/interviews`, { method: 'POST', body: { scheduledFor: document.getElementById('iv-time').value, meetingLink: document.getElementById('iv-link').value, sendEmail: true } });
+        showToast('Interview scheduled!');
+        const { application } = await api(`/api/hr/applications/${encodeURIComponent(a.refId)}`);
+        openHrReviewModal(application);
+      } catch (err) { showToast(err.message); }
+    });
+    document.getElementById('nf-send').addEventListener('click', async () => {
+      try {
+        await api(`/api/hr/applications/${encodeURIComponent(a.refId)}/notify`, { method: 'POST', body: { subject: document.getElementById('nf-subj').value, message: document.getElementById('nf-msg').value } });
+        showToast('Notification queued/sent!');
+      } catch (err) { showToast(err.message); }
     });
   }
 
   // ---------------------------------------------------------------------------
-  // VIEW 6: Full-Control Admin Panel (Admin ONLY)
+  // VIEW 6: Super Admin Control Panel
   // ---------------------------------------------------------------------------
   async function renderAdminView() {
     const container = document.getElementById('view-admin');
     const tabs = [
       ['overview', 'Overview'],
-      ['users', 'Users & Access'],
+      ['users', 'Users & HR Access'],
+      ['roles', 'Roles & Deadlines'],
+      ['builder', 'Dynamic Form Builder'],
       ['settings', 'Site Settings'],
-      ['roles', 'Role Specifications'],
       ['email', 'Email / SMTP'],
-      ['security', 'Security'],
+      ['sessions', 'Sessions'],
+      ['audit', 'Audit Logs'],
+      ['security', 'Security & MFA'],
     ];
 
     container.innerHTML = `
       <div class="container-fluid">
         <div class="dash-header">
-          <div>
-            <h1>Admin Control Panel</h1>
-            <p>Full system control: manage HR access, edit live site settings, customize role specs, configure SMTP, and audit emails.</p>
-          </div>
-          <span class="badge ${state.emailConfigured ? 'badge-open' : 'badge-amber'}">
-            Email: ${state.emailConfigured ? 'SMTP Active' : 'SMTP Setup Required'}
-          </span>
+          <div><h1>Super Admin Control Panel</h1><p>Manage HR assignments, Dynamic Form Builder, campaigns, settings, encrypted SMTP, sessions, MFA, and audit logs.</p></div>
+          <span class="badge ${state.emailConfigured ? 'badge-open' : 'badge-amber'}">Email: ${state.emailConfigured ? 'SMTP Active' : 'SMTP Setup Required'}</span>
         </div>
-        ${state.user?.mustChangePassword ? `<div class="callout callout-warn"><strong>Security Reminder:</strong> You are using the default bootstrap admin password. Please update it right away in the <b>Security</b> tab.</div>` : ''}
-        <div class="admin-tabs">
-          ${tabs.map(([id, lbl]) => `<button type="button" class="admin-tab ${state.adminTab === id ? 'active' : ''}" data-admin-tab="${id}">${esc(lbl)}</button>`).join('')}
-        </div>
+        ${state.user?.mustChangePassword ? `<div class="callout callout-warn"><strong>Security Reminder:</strong> Please update your bootstrap admin password in <b>Security &amp; MFA</b>.</div>` : ''}
+        <div class="admin-tabs">${tabs.map(([id, lbl]) => `<button type="button" class="admin-tab ${state.adminTab === id ? 'active' : ''}" data-admin-tab="${id}">${esc(lbl)}</button>`).join('')}</div>
         <div id="admin-tab-body"><div class="empty-state">Loading...</div></div>
       </div>`;
 
-    container.querySelectorAll('[data-admin-tab]').forEach((b) =>
-      b.addEventListener('click', () => {
-        state.adminTab = b.dataset.adminTab;
-        renderAdminView();
-      })
-    );
-
+    container.querySelectorAll('[data-admin-tab]').forEach((b) => b.addEventListener('click', () => { state.adminTab = b.dataset.adminTab; renderAdminView(); }));
     const body = document.getElementById('admin-tab-body');
+
     try {
       if (state.adminTab === 'overview') {
         const o = await api('/api/admin/overview');
@@ -1724,83 +1593,191 @@
             <div class="kpi-card highlight"><span class="kpi-label">Total Applications</span><div class="kpi-value">${o.totalApplications}</div></div>
             <div class="kpi-card"><span class="kpi-label">Pending Reviews</span><div class="kpi-value">${o.pendingReviews}</div></div>
             <div class="kpi-card"><span class="kpi-label">Shortlisted+</span><div class="kpi-value">${o.shortlisted}</div></div>
-            <div class="kpi-card"><span class="kpi-label">Registered Users</span><div class="kpi-value">${o.totalUsers}</div></div>
-            <div class="kpi-card"><span class="kpi-label">Verified Emails</span><div class="kpi-value">${o.verifiedUsers}</div></div>
-            <div class="kpi-card"><span class="kpi-label">HR Staff Access</span><div class="kpi-value">${o.hrStaffCount}</div></div>
-            <div class="kpi-card"><span class="kpi-label">Emails Logged</span><div class="kpi-value">${o.emailsSent}</div></div>
-            <div class="kpi-card"><span class="kpi-label">Portal Status</span><div class="kpi-value" style="font-size:1.25rem;color:${o.applicationsOpen ? '#059669' : '#dc2626'};">${o.applicationsOpen ? 'OPEN' : 'CLOSED'}</div></div>
+            <div class="kpi-card"><span class="kpi-label">Users (Verified)</span><div class="kpi-value">${o.totalUsers} <small style="font-size:0.9rem;color:#64748b;">(${o.verifiedUsers})</small></div></div>
+            <div class="kpi-card"><span class="kpi-label">HR Staff</span><div class="kpi-value">${o.hrStaffCount}</div></div>
+            <div class="kpi-card"><span class="kpi-label">Active Sessions</span><div class="kpi-value">${o.activeSessions}</div></div>
+            <div class="kpi-card"><span class="kpi-label">Audit Events</span><div class="kpi-value">${o.auditCount}</div></div>
+            <div class="kpi-card"><span class="kpi-label">Portal Status</span><div class="kpi-value" style="font-size:1.2rem;color:${o.applicationsOpen ? '#059669' : '#dc2626'};">${o.applicationsOpen ? 'OPEN' : 'CLOSED'}</div></div>
           </div>
           <div class="card"><div class="section-body">
             <h3 style="margin:0 0 12px;color:#091530;">Applications by Role</h3>
-            <div style="display:grid;gap:10px;">
-              ${state.roles
-                .map((r) => {
-                  const n = o.byRole[r.id] || 0;
-                  const pct = o.totalApplications ? Math.round((n / o.totalApplications) * 100) : 0;
-                  return `<div>
-                    <div style="display:flex;justify-content:space-between;font-size:0.86rem;font-weight:700;margin-bottom:4px;"><span>${esc(r.title)}</span><span>${n} (${pct}%)</span></div>
-                    <div class="progress-track" style="margin:0;"><div class="progress-fill" style="width:${pct}%"></div></div>
-                  </div>`;
-                })
-                .join('')}
-            </div>
+            <div style="display:grid;gap:10px;">${state.roles.map((r) => { const n = o.byRole[r.id] || 0; const pct = o.totalApplications ? Math.round((n / o.totalApplications) * 100) : 0; return `<div><div style="display:flex;justify-content:space-between;font-size:0.86rem;font-weight:700;margin-bottom:4px;"><span>${esc(r.title)}</span><span>${n} (${pct}%)</span></div><div class="progress-track" style="margin:0;"><div class="progress-fill" style="width:${pct}%"></div></div></div>`; }).join('')}</div>
           </div></div>`;
       } else if (state.adminTab === 'users') {
         const { users } = await api('/api/admin/users');
         body.innerHTML = `
-          <div class="callout callout-info">Grant or revoke <strong>HR Dashboard</strong> access for any team member below. Only <code>hr</code> and <code>admin</code> roles can view the HR Dashboard.</div>
-          <div class="table-card"><table class="data-table">
-            <thead><tr><th>Name</th><th>Email</th><th>Verified</th><th>Access Role</th><th>Joined</th><th>Actions</th></tr></thead>
-            <tbody>${users
-              .map(
-                (u) => `<tr>
-                  <td><strong>${esc(u.name)}</strong></td>
-                  <td>${esc(u.email)}</td>
-                  <td><span class="badge ${u.verified ? 'badge-open' : 'badge-amber'}">${u.verified ? 'Verified' : 'Unverified'}</span></td>
-                  <td>
-                    <select class="select" style="padding:5px 8px;font-size:0.8rem;max-width:130px;" data-user-role="${esc(u.id)}" ${u.id === state.user.id ? 'disabled' : ''}>
-                      <option value="user" ${u.role === 'user' ? 'selected' : ''}>Applicant</option>
-                      <option value="hr" ${u.role === 'hr' ? 'selected' : ''}>HR Access</option>
-                      <option value="admin" ${u.role === 'admin' ? 'selected' : ''}>Admin</option>
-                    </select>
-                  </td>
-                  <td>${esc(new Date(u.createdAt).toLocaleDateString())}</td>
-                  <td>
-                    ${!u.verified ? `<button type="button" class="btn btn-secondary btn-sm" data-verify-uid="${esc(u.id)}">Mark Verified</button>` : ''}
-                    ${u.id !== state.user.id ? `<button type="button" class="btn btn-danger btn-sm" data-del-uid="${esc(u.id)}">Delete</button>` : '<span class="badge badge-indigo">You</span>'}
-                  </td>
-                </tr>`
-              )
-              .join('')}</tbody>
-          </table></div>`;
+          <div class="callout callout-info">HR accounts can <strong>only</strong> access recruitment positions explicitly assigned to them below.</div>
+          <div class="table-card"><table class="data-table"><thead><tr><th>Name / Email</th><th>Status</th><th>Role</th><th>HR Assignments</th><th>Actions</th></tr></thead><tbody>
+            ${users.map((u) => `<tr>
+              <td><strong>${esc(u.name)}</strong><br /><small style="color:#64748b;">${esc(u.email)}</small></td>
+              <td><span class="badge ${u.suspended ? 'badge-closed' : u.verified ? 'badge-open' : 'badge-amber'}">${u.suspended ? 'Suspended' : u.verified ? 'Verified' : 'Unverified'}</span>${u.mfaEnabled ? ' <span class="badge badge-indigo">MFA</span>' : ''}</td>
+              <td><select class="select" style="padding:5px 8px;font-size:0.8rem;max-width:120px;" data-user-role="${esc(u.id)}" ${u.id === state.user.id ? 'disabled' : ''}><option value="user" ${u.role === 'user' ? 'selected' : ''}>Applicant</option><option value="hr" ${u.role === 'hr' ? 'selected' : ''}>HR Staff</option><option value="admin" ${u.role === 'admin' ? 'selected' : ''}>Admin</option></select></td>
+              <td>${u.role === 'hr' ? state.roles.map((r) => `<label style="display:inline-flex;gap:4px;align-items:center;margin-right:8px;font-size:0.75rem;"><input type="checkbox" data-assign-uid="${esc(u.id)}" value="${esc(r.id)}" ${(u.assignedRoleIds || []).includes(r.id) ? 'checked' : ''} />${esc(r.sectionCode)}</label>`).join('') + `<button type="button" class="btn btn-primary btn-sm" data-save-assign="${esc(u.id)}" style="margin-top:4px;">Save</button>` : u.role === 'admin' ? '<span class="badge badge-indigo">All Roles</span>' : '—'}</td>
+              <td style="white-space:nowrap;">
+                ${u.id !== state.user.id ? `<button type="button" class="btn btn-secondary btn-sm" data-toggle-suspend="${esc(u.id)}" data-suspended="${u.suspended ? '1' : '0'}">${u.suspended ? 'Unsuspend' : 'Suspend'}</button> <button type="button" class="btn btn-danger btn-sm" data-del-uid="${esc(u.id)}">Delete</button>` : '<span class="badge badge-indigo">You</span>'}
+              </td>
+            </tr>`).join('')}
+          </tbody></table></div>`;
 
-        body.querySelectorAll('[data-user-role]').forEach((sel) =>
-          sel.addEventListener('change', async () => {
-            try {
-              await api(`/api/admin/users/${sel.dataset.userRole}`, { method: 'PATCH', body: { role: sel.value } });
-              showToast(`Updated access role to ${sel.value.toUpperCase()}`);
-            } catch (err) { showToast(err.message); renderAdminView(); }
-          })
-        );
-        body.querySelectorAll('[data-verify-uid]').forEach((b) =>
-          b.addEventListener('click', async () => {
-            try {
-              await api(`/api/admin/users/${b.dataset.verifyUid}`, { method: 'PATCH', body: { verified: true } });
-              showToast('User marked verified');
-              renderAdminView();
-            } catch (err) { showToast(err.message); }
-          })
-        );
-        body.querySelectorAll('[data-del-uid]').forEach((b) =>
-          b.addEventListener('click', async () => {
-            if (!confirm('Delete this user account?')) return;
-            try {
-              await api(`/api/admin/users/${b.dataset.delUid}`, { method: 'DELETE' });
-              showToast('User deleted');
-              renderAdminView();
-            } catch (err) { showToast(err.message); }
-          })
-        );
+        body.querySelectorAll('[data-user-role]').forEach((sel) => sel.addEventListener('change', async () => {
+          try { await api(`/api/admin/users/${sel.dataset.userRole}`, { method: 'PATCH', body: { role: sel.value } }); showToast('Role updated'); renderAdminView(); }
+          catch (err) { showToast(err.message); renderAdminView(); }
+        }));
+        body.querySelectorAll('[data-save-assign]').forEach((btn) => btn.addEventListener('click', async () => {
+          const uid = btn.dataset.saveAssign;
+          const roleIds = Array.from(body.querySelectorAll(`input[data-assign-uid="${uid}"]:checked`)).map((x) => x.value);
+          try { await api(`/api/admin/users/${uid}/assignments`, { method: 'PUT', body: { roleIds } }); showToast('HR assignments saved!'); }
+          catch (err) { showToast(err.message); }
+        }));
+        body.querySelectorAll('[data-toggle-suspend]').forEach((btn) => btn.addEventListener('click', async () => {
+          const next = btn.dataset.suspended !== '1';
+          try { await api(`/api/admin/users/${btn.dataset.toggleSuspend}`, { method: 'PATCH', body: { suspended: next } }); showToast(next ? 'Account suspended' : 'Account reactivated'); renderAdminView(); }
+          catch (err) { showToast(err.message); }
+        }));
+        body.querySelectorAll('[data-del-uid]').forEach((b) => b.addEventListener('click', async () => {
+          if (!confirm('Delete this user account?')) return;
+          try { await api(`/api/admin/users/${b.dataset.delUid}`, { method: 'DELETE' }); showToast('User deleted'); renderAdminView(); }
+          catch (err) { showToast(err.message); }
+        }));
+      } else if (state.adminTab === 'roles') {
+        const r = state.roles.find((x) => x.id === state.selectedAdminRoleId) || state.roles[0];
+        const lines = (arr) => (arr || []).join('\n');
+        body.innerHTML = `
+          <div style="display:flex;flex-wrap:wrap;gap:8px;margin-bottom:16px;">${state.roles.map((x) => `<button type="button" class="btn ${x.id === r.id ? 'btn-primary' : 'btn-secondary'} btn-sm" data-pick-role="${esc(x.id)}">${esc(x.title)}</button>`).join('')}</div>
+          <form class="card" id="admin-role-form">
+            <div class="section-body field-grid">
+              <div class="field-group"><label class="field-label">Role Title</label><input class="input" name="title" value="${esc(r.title)}" /></div>
+              <div class="field-group"><label class="field-label">Campaign Status</label><select class="select" name="status">${['draft', 'scheduled', 'published', 'closed', 'archived'].map((st) => `<option value="${st}" ${(r.status || 'published') === st ? 'selected' : ''}>${st.toUpperCase()}</option>`).join('')}</select></div>
+              <div class="field-group"><label class="field-label">Opening Date (Optional)</label><input class="input" type="datetime-local" name="openAt" value="${r.openAt ? esc(r.openAt.slice(0, 16)) : ''}" /></div>
+              <div class="field-group"><label class="field-label">Application Deadline (Optional)</label><input class="input" type="datetime-local" name="closeAt" value="${r.closeAt ? esc(r.closeAt.slice(0, 16)) : ''}" /></div>
+              <div class="field-group field-full"><label class="field-label">Short Card Summary</label><input class="input" name="shortDesc" value="${esc(r.shortDesc)}" /></div>
+              <div class="field-group field-full"><label class="field-label">Full Role Overview</label><textarea class="textarea" name="overview">${esc(r.overview)}</textarea></div>
+              <div class="field-group"><label class="field-label">Requirements (one per line)</label><textarea class="textarea" name="requirements">${esc(lines(r.requirements))}</textarea></div>
+              <div class="field-group"><label class="field-label">Preferred Skills (one per line)</label><textarea class="textarea" name="preferredSkills">${esc(lines(r.preferredSkills))}</textarea></div>
+              <div class="field-group"><label class="field-label">Responsibilities (one per line)</label><textarea class="textarea" name="responsibilities">${esc(lines(r.responsibilities))}</textarea></div>
+              <div class="field-group"><label class="field-label">Learning Outcomes (one per line)</label><textarea class="textarea" name="outcomes">${esc(lines(r.outcomes))}</textarea></div>
+              <div class="field-group field-full"><label class="field-label">Tools (comma separated)</label><input class="input" name="tools" value="${esc((r.tools || []).join(', '))}" /></div>
+            </div>
+            <div class="section-footer"><span class="field-help">Updates About Page, deadlines, and confirmation emails immediately.</span><button type="submit" class="btn btn-primary">Save Role &amp; Campaign</button></div>
+          </form>`;
+        body.querySelectorAll('[data-pick-role]').forEach((b) => b.addEventListener('click', () => { state.selectedAdminRoleId = b.dataset.pickRole; renderAdminView(); }));
+        document.getElementById('admin-role-form').addEventListener('submit', async (e) => {
+          e.preventDefault();
+          const f = e.target;
+          const sp = (v) => v.split('\n').map((x) => x.trim()).filter(Boolean);
+          try {
+            const res = await api(`/api/admin/roles/${encodeURIComponent(r.id)}`, {
+              method: 'PUT',
+              body: {
+                title: f.title.value, status: f.status.value,
+                openAt: f.openAt.value ? new Date(f.openAt.value).toISOString() : null,
+                closeAt: f.closeAt.value ? new Date(f.closeAt.value).toISOString() : null,
+                shortDesc: f.shortDesc.value, overview: f.overview.value,
+                requirements: sp(f.requirements.value), preferredSkills: sp(f.preferredSkills.value),
+                responsibilities: sp(f.responsibilities.value), outcomes: sp(f.outcomes.value),
+                tools: f.tools.value.split(',').map((x) => x.trim()).filter(Boolean),
+              },
+            });
+            const idx = state.roles.findIndex((x) => x.id === r.id);
+            if (idx >= 0) state.roles[idx] = res.role;
+            showToast(res.message);
+          } catch (err) { showToast(err.message); }
+        });
+      } else if (state.adminTab === 'builder') {
+        const roleId = state.builderRoleId || state.roles[0]?.id;
+        const verRes = await api(`/api/forms/admin/${encodeURIComponent(roleId)}/versions`);
+        state.builderVersions = verRes.versions || [];
+        if (!state.builderDraftFields) {
+          state.builderDraftFields = JSON.parse(JSON.stringify(state.builderVersions[0]?.fields || []));
+        }
+
+        body.innerHTML = `
+          <div class="callout callout-info">
+            <strong>Immutable Form Versioning:</strong> Publishing creates a brand-new version (<code>v${(state.builderVersions[0]?.version || 1) + 1}</code>). Previously submitted applications keep their exact original form snapshot and answers.
+          </div>
+          <div style="display:flex;flex-wrap:wrap;gap:8px;justify-content:space-between;margin-bottom:14px;">
+            <div style="display:flex;flex-wrap:wrap;gap:6px;">${state.roles.map((r) => `<button type="button" class="btn ${r.id === roleId ? 'btn-primary' : 'btn-secondary'} btn-sm" data-fb-role="${esc(r.id)}">${esc(r.title)}</button>`).join('')}</div>
+            <div style="display:flex;gap:8px;">
+              <button type="button" class="btn btn-secondary btn-sm" id="fb-add-q">+ Add Question</button>
+              <button type="button" class="btn btn-primary btn-sm" id="fb-publish">Publish New Version</button>
+            </div>
+          </div>
+          <div style="display:flex;flex-direction:column;gap:12px;" id="fb-fields">
+            ${state.builderDraftFields.map((f, i) => `
+              <div class="card" style="padding:14px;" data-fb-idx="${i}">
+                <div class="field-grid-3" style="margin-bottom:8px;">
+                  <input class="input" data-fb-k="id" value="${esc(f.id)}" placeholder="field_id" />
+                  <select class="select" data-fb-k="type">${Object.entries(FIELD_TYPE_LABELS).map(([k, lbl]) => `<option value="${k}" ${f.type === k ? 'selected' : ''}>${esc(lbl)}</option>`).join('')}</select>
+                  <label style="display:flex;gap:6px;align-items:center;font-size:0.84rem;font-weight:700;"><input type="checkbox" data-fb-k="required" ${f.required ? 'checked' : ''} /> Required</label>
+                </div>
+                <input class="input" data-fb-k="label" value="${esc(f.label)}" placeholder="Question title..." style="margin-bottom:8px;" />
+                ${['dropdown', 'radio', 'checkbox'].includes(f.type) ? `<input class="input" data-fb-k="options" value="${esc((f.options || []).join(', '))}" placeholder="Options (comma separated)" style="margin-bottom:8px;" />` : ''}
+                <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:space-between;">
+                  <div style="display:flex;gap:6px;align-items:center;font-size:0.8rem;">
+                    <span>Show if:</span>
+                    <select class="select" data-fb-cond="fieldId" style="padding:4px 8px;font-size:0.78rem;max-width:150px;"><option value="">Always visible</option>${state.builderDraftFields.filter((_, j) => j !== i).map((o) => `<option value="${esc(o.id)}" ${f.showIf?.fieldId === o.id ? 'selected' : ''}>${esc(o.id)}</option>`).join('')}</select>
+                    <select class="select" data-fb-cond="operator" style="padding:4px 8px;font-size:0.78rem;max-width:110px;"><option value="equals" ${f.showIf?.operator === 'equals' ? 'selected' : ''}>equals</option><option value="not_equals" ${f.showIf?.operator === 'not_equals' ? 'selected' : ''}>not equals</option><option value="contains" ${f.showIf?.operator === 'contains' ? 'selected' : ''}>contains</option><option value="not_empty" ${f.showIf?.operator === 'not_empty' ? 'selected' : ''}>not empty</option></select>
+                    <input class="input" data-fb-cond="value" value="${esc(f.showIf?.value || '')}" placeholder="value" style="padding:4px 8px;font-size:0.78rem;max-width:120px;" />
+                  </div>
+                  <div style="display:flex;gap:4px;">
+                    <button type="button" class="btn btn-secondary btn-sm" data-fb-move="up" ${i === 0 ? 'disabled' : ''}>↑</button>
+                    <button type="button" class="btn btn-secondary btn-sm" data-fb-move="down" ${i === state.builderDraftFields.length - 1 ? 'disabled' : ''}>↓</button>
+                    <button type="button" class="btn btn-danger btn-sm" data-fb-del="${i}">Remove</button>
+                  </div>
+                </div>
+              </div>`).join('')}
+          </div>
+          <div style="margin-top:16px;font-size:0.82rem;color:#64748b;">
+            <strong>Version History:</strong> ${state.builderVersions.map((v) => `v${v.version} (${v.fields.length} Qs, ${new Date(v.createdAt).toLocaleDateString()})`).join(' • ')}
+          </div>`;
+
+        const syncCardInputs = () => {
+          body.querySelectorAll('[data-fb-idx]').forEach((card) => {
+            const idx = Number(card.dataset.fbIdx);
+            const item = state.builderDraftFields[idx];
+            if (!item) return;
+            card.querySelectorAll('[data-fb-k]').forEach((inp) => {
+              inp.addEventListener('change', () => {
+                const k = inp.dataset.fbK;
+                if (k === 'required') item.required = inp.checked;
+                else if (k === 'options') item.options = inp.value.split(',').map((x) => x.trim()).filter(Boolean);
+                else item[k] = inp.value.trim();
+                if (k === 'type') renderAdminView();
+              });
+            });
+            card.querySelectorAll('[data-fb-cond]').forEach((inp) => {
+              inp.addEventListener('change', () => {
+                const fid = card.querySelector('[data-fb-cond="fieldId"]').value;
+                item.showIf = fid ? { fieldId: fid, operator: card.querySelector('[data-fb-cond="operator"]').value, value: card.querySelector('[data-fb-cond="value"]').value } : null;
+              });
+            });
+          });
+        };
+        syncCardInputs();
+
+        body.querySelectorAll('[data-fb-role]').forEach((b) => b.addEventListener('click', () => { state.builderRoleId = b.dataset.fbRole; state.builderDraftFields = null; renderAdminView(); }));
+        body.querySelectorAll('[data-fb-del]').forEach((b) => b.addEventListener('click', () => { state.builderDraftFields.splice(Number(b.dataset.fbDel), 1); renderAdminView(); }));
+        body.querySelectorAll('[data-fb-move]').forEach((b) => b.addEventListener('click', () => {
+          const i = Number(b.closest('[data-fb-idx]').dataset.fbIdx);
+          const swap = b.dataset.fbMove === 'up' ? i - 1 : i + 1;
+          [state.builderDraftFields[i], state.builderDraftFields[swap]] = [state.builderDraftFields[swap], state.builderDraftFields[i]];
+          renderAdminView();
+        }));
+        document.getElementById('fb-add-q').addEventListener('click', () => {
+          state.builderDraftFields.push({ id: `q_${Date.now().toString(36)}`, type: 'short_text', label: 'New Question', required: false, fullWidth: true, options: [], showIf: null });
+          renderAdminView();
+        });
+        document.getElementById('fb-publish').addEventListener('click', async () => {
+          try {
+            const res = await api(`/api/forms/admin/${encodeURIComponent(roleId)}/publish`, { method: 'POST', body: { fields: state.builderDraftFields } });
+            delete state.activeFormCache[roleId];
+            state.builderDraftFields = null;
+            const roleObj = state.roles.find((x) => x.id === roleId);
+            if (roleObj) roleObj.activeFormVersion = res.formVersion.version;
+            showToast(res.message);
+            renderAdminView();
+          } catch (err) { showToast(err.message); }
+        });
       } else if (state.adminTab === 'settings') {
         const s = state.settings;
         body.innerHTML = `
@@ -1809,213 +1786,124 @@
               <div class="field-group"><label class="field-label">Company Name</label><input class="input" name="companyName" value="${esc(s.companyName)}" /></div>
               <div class="field-group"><label class="field-label">Recruitment Title</label><input class="input" name="recruitmentTitle" value="${esc(s.recruitmentTitle)}" /></div>
               <div class="field-group field-full"><label class="field-label">Tagline</label><input class="input" name="tagline" value="${esc(s.tagline)}" /></div>
-              <div class="field-group"><label class="field-label">Official Contact Email (About Section)</label><input class="input" name="officialEmail" type="email" value="${esc(s.officialEmail)}" /></div>
+              <div class="field-group"><label class="field-label">Official Contact Email (About)</label><input class="input" name="officialEmail" type="email" value="${esc(s.officialEmail)}" /></div>
               <div class="field-group"><label class="field-label">Support Email (Footer)</label><input class="input" name="supportEmail" type="email" value="${esc(s.supportEmail)}" /></div>
-              <div class="field-group"><label class="field-label">Internship Duration</label><input class="input" name="internshipDuration" value="${esc(s.internshipDuration)}" /></div>
+              <div class="field-group"><label class="field-label">Duration</label><input class="input" name="internshipDuration" value="${esc(s.internshipDuration)}" /></div>
               <div class="field-group"><label class="field-label">Weekly Commitment</label><input class="input" name="weeklyCommitment" value="${esc(s.weeklyCommitment)}" /></div>
               <div class="field-group"><label class="field-label">Location</label><input class="input" name="location" value="${esc(s.location)}" /></div>
-              <div class="field-group" style="justify-content:center;">
-                <label class="decl-item ${s.applicationsOpen ? 'checked' : ''}" style="margin:0;">
-                  <input type="checkbox" name="applicationsOpen" ${s.applicationsOpen ? 'checked' : ''} />
-                  <span><strong>Applications Open</strong> (uncheck to pause submissions)</span>
-                </label>
-              </div>
-              <div class="field-group field-full"><label class="field-label">Announcement Banner (optional top strip)</label><input class="input" name="announcementBanner" placeholder="Leave empty to hide..." value="${esc(s.announcementBanner)}" /></div>
-              <div class="field-group field-full"><label class="field-label">Unpaid Notice Text</label><textarea class="textarea" name="unpaidNotice">${esc(s.unpaidNotice)}</textarea></div>
+              <div class="field-group" style="justify-content:center;"><label class="decl-item ${s.applicationsOpen ? 'checked' : ''}" style="margin:0;"><input type="checkbox" name="applicationsOpen" ${s.applicationsOpen ? 'checked' : ''} /><span><strong>Applications Open</strong></span></label></div>
+              <div class="field-group field-full"><label class="field-label">Announcement Banner</label><input class="input" name="announcementBanner" value="${esc(s.announcementBanner)}" /></div>
+              <div class="field-group field-full"><label class="field-label">Unpaid Notice</label><textarea class="textarea" name="unpaidNotice">${esc(s.unpaidNotice)}</textarea></div>
               <div class="field-group field-full"><label class="field-label">About Summary</label><textarea class="textarea" name="aboutSummary">${esc(s.aboutSummary)}</textarea></div>
               <div class="field-group"><label class="field-label">Mission</label><textarea class="textarea" name="aboutMission">${esc(s.aboutMission)}</textarea></div>
               <div class="field-group"><label class="field-label">Vision</label><textarea class="textarea" name="aboutVision">${esc(s.aboutVision)}</textarea></div>
-              <div class="field-group field-full"><label class="field-label">Chairman’s Message <span class="field-help">Company Chairman · Founder &amp; CEO</span></label><textarea class="textarea" name="chairmanMessage" rows="4">${esc(s.chairmanMessage || '')}</textarea></div>
-              <div class="field-group field-full"><label class="field-label">Vice Chairman’s Message <span class="field-help">Vice Chairman · Co-Founder &amp; Managing Director</span></label><textarea class="textarea" name="managingDirectorMessage" rows="4">${esc(s.managingDirectorMessage || '')}</textarea></div>
+              <div class="field-group field-full"><label class="field-label">Chairman’s Message</label><textarea class="textarea" name="chairmanMessage">${esc(s.chairmanMessage || '')}</textarea></div>
+              <div class="field-group field-full"><label class="field-label">Vice Chairman’s Message</label><textarea class="textarea" name="managingDirectorMessage">${esc(s.managingDirectorMessage || '')}</textarea></div>
               <div class="field-group field-full"><label class="field-label">Confirmation Message</label><textarea class="textarea" name="confirmationMessage">${esc(s.confirmationMessage)}</textarea></div>
             </div>
-            <div class="section-footer"><span class="field-help">Changes take effect immediately across the entire website.</span><button type="submit" class="btn btn-primary">Save Live Settings</button></div>
+            <div class="section-footer"><span></span><button type="submit" class="btn btn-primary">Save Live Settings</button></div>
           </form>`;
-
         document.getElementById('admin-settings-form').addEventListener('submit', async (e) => {
           e.preventDefault();
-          const fd = new FormData(e.target);
-          const payload = Object.fromEntries(fd.entries());
+          const payload = Object.fromEntries(new FormData(e.target).entries());
           payload.applicationsOpen = e.target.querySelector('[name="applicationsOpen"]').checked;
-          try {
-            const res = await api('/api/admin/settings', { method: 'PUT', body: payload });
-            state.settings = res.settings;
-            syncShell();
-            showToast(res.message);
-          } catch (err) { showToast(err.message); }
-        });
-      } else if (state.adminTab === 'roles') {
-        const r = state.roles.find((x) => x.id === state.selectedAdminRoleId) || state.roles[0];
-        const lines = (arr) => (arr || []).join('\n');
-        body.innerHTML = `
-          <div style="display:flex;flex-wrap:wrap;gap:8px;margin-bottom:16px;">
-            ${state.roles.map((x) => `<button type="button" class="btn ${x.id === r.id ? 'btn-primary' : 'btn-secondary'} btn-sm" data-pick-role="${esc(x.id)}">${esc(x.title)}</button>`).join('')}
-          </div>
-          <form class="card" id="admin-role-form">
-            <div class="section-body field-grid">
-              <div class="field-group"><label class="field-label">Role Title</label><input class="input" name="title" value="${esc(r.title)}" /></div>
-              <div class="field-group" style="justify-content:center;">
-                <label class="decl-item ${r.open ? 'checked' : ''}" style="margin:0;">
-                  <input type="checkbox" name="open" ${r.open ? 'checked' : ''} />
-                  <span><strong>Role Open for Applications</strong></span>
-                </label>
-              </div>
-              <div class="field-group field-full"><label class="field-label">Short Card Summary</label><input class="input" name="shortDesc" value="${esc(r.shortDesc)}" /></div>
-              <div class="field-group field-full"><label class="field-label">Full Role Overview</label><textarea class="textarea" name="overview">${esc(r.overview)}</textarea></div>
-              <div class="field-group"><label class="field-label">Requirements (one per line)</label><textarea class="textarea" name="requirements">${esc(lines(r.requirements))}</textarea></div>
-              <div class="field-group"><label class="field-label">Preferred Skills (one per line)</label><textarea class="textarea" name="preferredSkills">${esc(lines(r.preferredSkills))}</textarea></div>
-              <div class="field-group"><label class="field-label">Responsibilities (one per line)</label><textarea class="textarea" name="responsibilities">${esc(lines(r.responsibilities))}</textarea></div>
-              <div class="field-group"><label class="field-label">Learning Outcomes (one per line)</label><textarea class="textarea" name="outcomes">${esc(lines(r.outcomes))}</textarea></div>
-              <div class="field-group field-full"><label class="field-label">Tools &amp; Technologies (comma separated)</label><input class="input" name="tools" value="${esc((r.tools || []).join(', '))}" /></div>
-            </div>
-            <div class="section-footer"><span class="field-help">Updates both the About Page AND Application Received emails live.</span><button type="submit" class="btn btn-primary">Save Role Specification</button></div>
-          </form>`;
-
-        body.querySelectorAll('[data-pick-role]').forEach((b) =>
-          b.addEventListener('click', () => { state.selectedAdminRoleId = b.dataset.pickRole; renderAdminView(); })
-        );
-        document.getElementById('admin-role-form').addEventListener('submit', async (e) => {
-          e.preventDefault();
-          const f = e.target;
-          const splitLines = (v) => v.split('\n').map((x) => x.trim()).filter(Boolean);
-          const payload = {
-            title: f.title.value,
-            open: f.open.checked,
-            shortDesc: f.shortDesc.value,
-            overview: f.overview.value,
-            requirements: splitLines(f.requirements.value),
-            preferredSkills: splitLines(f.preferredSkills.value),
-            responsibilities: splitLines(f.responsibilities.value),
-            outcomes: splitLines(f.outcomes.value),
-            tools: f.tools.value.split(',').map((x) => x.trim()).filter(Boolean),
-          };
-          try {
-            const res = await api(`/api/admin/roles/${encodeURIComponent(r.id)}`, { method: 'PUT', body: payload });
-            const idx = state.roles.findIndex((x) => x.id === r.id);
-            if (idx >= 0) state.roles[idx] = res.role;
-            showToast(res.message);
-          } catch (err) { showToast(err.message); }
+          try { const res = await api('/api/admin/settings', { method: 'PUT', body: payload }); state.settings = res.settings; syncShell(); showToast(res.message); }
+          catch (err) { showToast(err.message); }
         });
       } else if (state.adminTab === 'email') {
         const [smtp, outboxRes] = await Promise.all([api('/api/admin/smtp'), api('/api/admin/outbox')]);
         body.innerHTML = `
           <form class="card" id="smtp-form" style="margin-bottom:20px;">
-            <div class="section-header">
-              <h3 class="section-title" style="font-size:1.1rem;">SMTP Email Configuration (Gmail / Custom)</h3>
-              <p class="section-desc">Application confirmations are sent from ${esc(state.settings.supportEmail || 'm2devs.support@gmail.com')}. Use that mailbox as the SMTP username, or configure it as an authorized sender.</p>
-            </div>
+            <div class="section-header"><h3 class="section-title" style="font-size:1.1rem;">Encrypted SMTP Configuration</h3><p class="section-desc">Stored with AES-256-GCM authenticated encryption (source: <strong>${esc(smtp.source)}</strong>). Passwords are never returned by the API.</p></div>
             <div class="section-body field-grid">
-              <div class="field-group field-full">
-                <label class="decl-item ${smtp.enabled ? 'checked' : ''}" style="margin:0;">
-                  <input type="checkbox" name="enabled" ${smtp.enabled ? 'checked' : ''} />
-                  <span><strong>Enable Live SMTP Email Delivery</strong></span>
-                </label>
-              </div>
-              <div class="field-group"><label class="field-label">SMTP Host</label><input class="input" name="host" placeholder="smtp.gmail.com" value="${esc(smtp.host)}" /></div>
-              <div class="field-group"><label class="field-label">SMTP Port</label><input class="input" name="port" type="number" value="${esc(smtp.port)}" /></div>
-              <div class="field-group"><label class="field-label">SMTP Username</label><input class="input" name="user" placeholder="m2devs.support@gmail.com" value="${esc(smtp.user)}" /></div>
-              <div class="field-group"><label class="field-label">SMTP App Password ${smtp.hasPassword ? '<span class="badge badge-open">Saved</span>' : ''}</label><input class="input" name="pass" type="password" placeholder="${smtp.hasPassword ? 'Leave blank to keep saved password' : 'Enter App Password'}" /></div>
+              <div class="field-group field-full"><label class="decl-item ${smtp.enabled ? 'checked' : ''}" style="margin:0;"><input type="checkbox" name="enabled" ${smtp.enabled ? 'checked' : ''} /><span><strong>Enable Live SMTP Email Delivery</strong></span></label></div>
+              <div class="field-group"><label class="field-label">Host</label><input class="input" name="host" value="${esc(smtp.host)}" /></div>
+              <div class="field-group"><label class="field-label">Port</label><input class="input" name="port" type="number" value="${esc(smtp.port)}" /></div>
+              <div class="field-group"><label class="field-label">Username</label><input class="input" name="user" value="${esc(smtp.user)}" /></div>
+              <div class="field-group"><label class="field-label">App Password ${smtp.hasPassword ? '<span class="badge badge-open">Encrypted &amp; Saved</span>' : ''}</label><input class="input" name="pass" type="password" placeholder="Leave blank to keep saved password" /></div>
               <div class="field-group"><label class="field-label">From Name</label><input class="input" name="fromName" value="${esc(smtp.fromName)}" /></div>
               <div class="field-group"><label class="field-label">From Email</label><input class="input" name="fromEmail" value="${esc(smtp.fromEmail)}" /></div>
-              <div class="field-group field-full">
-                <label class="decl-item ${smtp.secure ? 'checked' : ''}" style="margin:0;">
-                  <input type="checkbox" name="secure" ${smtp.secure ? 'checked' : ''} />
-                  <span>Use SSL/TLS (check for port 465, uncheck for port 587 STARTTLS)</span>
-                </label>
-              </div>
+              <div class="field-group field-full"><label class="decl-item ${smtp.secure ? 'checked' : ''}" style="margin:0;"><input type="checkbox" name="secure" ${smtp.secure ? 'checked' : ''} /><span>Use SSL/TLS (port 465)</span></label></div>
             </div>
             <div class="section-footer">
-              <div style="display:flex;gap:8px;align-items:center;">
-                <input class="input" id="test-mail-to" placeholder="Test recipient email..." value="${esc(state.user.email)}" style="padding:8px 10px;max-width:230px;" />
-                <button type="button" class="btn btn-secondary btn-sm" id="btn-test-mail">Send Test Email</button>
-              </div>
-              <button type="submit" class="btn btn-primary">Save SMTP Settings</button>
+              <div style="display:flex;gap:8px;"><input class="input" id="test-mail-to" value="${esc(state.user.email)}" style="max-width:230px;padding:8px;" /><button type="button" class="btn btn-secondary btn-sm" id="btn-test-mail">Send Test</button></div>
+              <button type="submit" class="btn btn-primary">Save Encrypted SMTP</button>
             </div>
           </form>
-
-          <div class="dash-header"><h2 style="margin:0;font-size:1.15rem;color:#091530;">Email Delivery History (${outboxRes.emails.length})</h2></div>
-          <div class="table-card">
-            ${
-              outboxRes.emails.length
-                ? `<table class="data-table">
-                    <thead><tr><th>To</th><th>Subject</th><th>Type</th><th>Status</th><th>Time</th><th>Preview</th></tr></thead>
-                    <tbody>${outboxRes.emails
-                      .map(
-                        (e) => `<tr>
-                          <td>${esc(e.to)}</td>
-                          <td><strong>${esc(e.subject)}</strong></td>
-                          <td><span class="badge badge-indigo">${esc(e.category)}</span></td>
-                          <td><span class="badge ${e.status === 'sent_smtp' ? 'badge-open' : e.status === 'failed_smtp' ? 'badge-closed' : 'badge-cyan'}">${esc(e.status)}</span></td>
-                          <td>${esc(new Date(e.sentAt).toLocaleString())}</td>
-                          <td><button type="button" class="btn btn-secondary btn-sm" data-mail-id="${esc(e.id)}">View HTML</button></td>
-                        </tr>`
-                      )
-                      .join('')}</tbody>
-                  </table>`
-                : `<div class="empty-state">No email delivery attempts yet.</div>`
-            }
-          </div>`;
+          <div class="table-card">${outboxRes.emails.length ? `<table class="data-table"><thead><tr><th>To</th><th>Subject</th><th>Type</th><th>Status</th><th>Time</th><th>View</th></tr></thead><tbody>${outboxRes.emails.map((e) => `<tr><td>${esc(e.to)}</td><td>${esc(e.subject)}</td><td><span class="badge badge-indigo">${esc(e.category)}</span></td><td><span class="badge ${e.status === 'sent_smtp' ? 'badge-open' : 'badge-closed'}">${esc(e.status)}</span></td><td>${esc(new Date(e.sentAt).toLocaleString())}</td><td>${e.redacted ? '<span class="badge badge-slate">Redacted</span>' : `<button type="button" class="btn btn-secondary btn-sm" data-mail-id="${esc(e.id)}">HTML</button>`}</td></tr>`).join('')}</tbody></table>` : '<div class="empty-state">No delivery records yet.</div>'}</div>`;
 
         document.getElementById('smtp-form').addEventListener('submit', async (e) => {
           e.preventDefault();
           const f = e.target;
-          try {
-            const res = await api('/api/admin/smtp', {
-              method: 'PUT',
-              body: {
-                enabled: f.enabled.checked,
-                host: f.host.value,
-                port: Number(f.port.value),
-                secure: f.secure.checked,
-                user: f.user.value,
-                pass: f.pass.value,
-                fromName: f.fromName.value,
-                fromEmail: f.fromEmail.value,
-              },
-            });
-            state.emailConfigured = res.emailConfigured;
-            showToast(res.message);
-            renderAdminView();
-          } catch (err) { showToast(err.message); }
+          try { const res = await api('/api/admin/smtp', { method: 'PUT', body: { enabled: f.enabled.checked, host: f.host.value, port: Number(f.port.value), secure: f.secure.checked, user: f.user.value, pass: f.pass.value, fromName: f.fromName.value, fromEmail: f.fromEmail.value } }); state.emailConfigured = res.emailConfigured; showToast(res.message); renderAdminView(); }
+          catch (err) { showToast(err.message); }
         });
-
         document.getElementById('btn-test-mail').addEventListener('click', async () => {
-          try {
-            const res = await api('/api/admin/smtp/test', { method: 'POST', body: { to: document.getElementById('test-mail-to').value } });
-            showToast('Test email sent through SMTP.');
-            renderAdminView();
-          } catch (err) { showToast(err.message); }
+          try { await api('/api/admin/smtp/test', { method: 'POST', body: { to: document.getElementById('test-mail-to').value } }); showToast('Test email sent!'); renderAdminView(); }
+          catch (err) { showToast(err.message); }
         });
-
-        body.querySelectorAll('[data-mail-id]').forEach((b) =>
-          b.addEventListener('click', async () => {
-            const { email } = await api(`/api/admin/outbox/${encodeURIComponent(b.dataset.mailId)}`);
-            openModal(
-              email.subject,
-              `To: ${email.to} • Status: ${email.status} • ${new Date(email.sentAt).toLocaleString()}`,
-              `<iframe sandbox="" style="width:100%;height:560px;border:1px solid #cbd5e1;border-radius:10px;background:#fff;" srcdoc="${esc(email.html)}"></iframe>`
-            );
-          })
-        );
+        body.querySelectorAll('[data-mail-id]').forEach((b) => b.addEventListener('click', async () => {
+          const { email } = await api(`/api/admin/outbox/${encodeURIComponent(b.dataset.mailId)}`);
+          openModal(email.subject, `To: ${email.to}`, `<iframe sandbox="" referrerpolicy="no-referrer" style="width:100%;height:540px;border:1px solid #cbd5e1;border-radius:10px;background:#fff;" srcdoc="${esc(email.html)}"></iframe>`);
+        }));
+      } else if (state.adminTab === 'sessions') {
+        const { sessions } = await api('/api/admin/sessions');
+        body.innerHTML = `<div class="table-card"><table class="data-table"><thead><tr><th>User</th><th>Role</th><th>Last Active</th><th>User Agent</th><th>Action</th></tr></thead><tbody>${sessions.map((s) => `<tr><td><strong>${esc(s.user?.name || '—')}</strong><br /><small>${esc(s.user?.email || '')}</small></td><td><span class="badge badge-indigo">${esc(s.user?.role || '')}</span></td><td>${esc(new Date(s.lastActiveAt).toLocaleString())}</td><td style="max-width:260px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${esc(s.userAgent)}</td><td><button type="button" class="btn btn-danger btn-sm" data-revoke-sid="${esc(s.id)}">Revoke</button></td></tr>`).join('')}</tbody></table></div>`;
+        body.querySelectorAll('[data-revoke-sid]').forEach((b) => b.addEventListener('click', async () => {
+          await api(`/api/admin/sessions/${encodeURIComponent(b.dataset.revokeSid)}`, { method: 'DELETE' });
+          showToast('Session revoked'); renderAdminView();
+        }));
+      } else if (state.adminTab === 'audit') {
+        const { logs, pagination } = await api(`/api/admin/audit-logs?page=${state.auditPage}&limit=25`);
+        body.innerHTML = `
+          <div class="table-card">${logs.length ? `<table class="data-table"><thead><tr><th>Time</th><th>Action</th><th>Actor</th><th>Target</th></tr></thead><tbody>${logs.map((l) => `<tr><td>${esc(new Date(l.createdAt).toLocaleString())}</td><td><span class="badge badge-blue">${esc(l.action)}</span></td><td>${esc(l.actorEmail || 'system')} (${esc(l.actorRole || '—')})</td><td>${esc(l.targetType)} ${esc(l.targetId)}</td></tr>`).join('')}</tbody></table>` : '<div class="empty-state">No audit logs yet.</div>'}</div>
+          <div style="display:flex;justify-content:space-between;margin-top:12px;"><span>Page ${pagination.page} of ${pagination.totalPages}</span><div style="display:flex;gap:8px;"><button class="btn btn-secondary btn-sm" id="aud-prev" ${pagination.page <= 1 ? 'disabled' : ''}>← Prev</button><button class="btn btn-secondary btn-sm" id="aud-next" ${pagination.page >= pagination.totalPages ? 'disabled' : ''}>Next →</button></div></div>`;
+        document.getElementById('aud-prev')?.addEventListener('click', () => { state.auditPage = Math.max(1, state.auditPage - 1); renderAdminView(); });
+        document.getElementById('aud-next')?.addEventListener('click', () => { state.auditPage = Math.min(pagination.totalPages, state.auditPage + 1); renderAdminView(); });
       } else if (state.adminTab === 'security') {
         body.innerHTML = `
-          <form class="card" id="pw-form" style="max-width:520px;">
-            <div class="section-header"><h3 class="section-title" style="font-size:1.1rem;">Change Admin Password</h3></div>
-            <div class="section-body" style="display:flex;flex-direction:column;gap:14px;">
-              <div class="field-group"><label class="field-label">Current Password</label><input class="input" type="password" name="currentPassword" required /></div>
-              <div class="field-group"><label class="field-label">New Password (min 6 chars)</label><input class="input" type="password" name="newPassword" minlength="6" required /></div>
+          <div class="field-grid">
+            <form class="card" id="pw-form">
+              <div class="section-header"><h3 class="section-title" style="font-size:1.1rem;">Change Password</h3><p class="section-desc">Min 10 characters with upper, lower, number, and symbol. Revokes all other devices.</p></div>
+              <div class="section-body" style="display:flex;flex-direction:column;gap:12px;">
+                <input class="input" type="password" name="currentPassword" placeholder="Current password" required />
+                <input class="input" type="password" name="newPassword" placeholder="New strong password" required />
+              </div>
+              <div class="section-footer"><button type="button" class="btn btn-secondary btn-sm" id="sec-logout-all">Logout All Devices</button><button type="submit" class="btn btn-primary">Update Password</button></div>
+            </form>
+            <div class="card">
+              <div class="section-header"><h3 class="section-title" style="font-size:1.1rem;">Multi-Factor Authentication (TOTP)</h3><p class="section-desc">Status: <span class="badge ${state.user.mfaEnabled ? 'badge-open' : 'badge-amber'}">${state.user.mfaEnabled ? 'Enabled' : 'Not Enabled'}</span></p></div>
+              <div class="section-body" id="mfa-box">
+                ${state.user.mfaEnabled
+                  ? `<form id="mfa-disable-form" style="display:flex;flex-direction:column;gap:10px;"><input class="input" type="password" name="password" placeholder="Confirm password to disable MFA" required /><button type="submit" class="btn btn-danger btn-sm">Disable MFA</button></form>`
+                  : state.mfaSetupData
+                    ? `<p style="font-size:0.84rem;">Add this key to Google Authenticator / Authy:</p><code style="display:block;padding:8px;background:#f1f5f9;border-radius:8px;word-break:break-all;">${esc(state.mfaSetupData.secretBase32)}</code><p style="font-size:0.78rem;margin:8px 0 4px;"><strong>Save Backup Codes:</strong></p><code style="display:block;padding:8px;background:#fffbeb;border-radius:8px;font-size:0.78rem;">${esc(state.mfaSetupData.backupCodes.join('  '))}</code><form id="mfa-enable-form" style="display:flex;gap:8px;margin-top:10px;"><input class="input" name="code" placeholder="6-digit code" required /><button type="submit" class="btn btn-primary btn-sm">Enable</button></form>`
+                    : `<button type="button" class="btn btn-primary" id="btn-mfa-start">Set Up Authenticator MFA</button>`}
+              </div>
             </div>
-            <div class="section-footer"><span></span><button type="submit" class="btn btn-primary">Update Password</button></div>
-          </form>`;
+          </div>`;
+
         document.getElementById('pw-form').addEventListener('submit', async (e) => {
           e.preventDefault();
-          const fd = new FormData(e.target);
-          try {
-            const res = await api('/api/auth/change-password', { method: 'POST', body: Object.fromEntries(fd.entries()) });
-            state.user = res.user;
-            showToast(res.message);
-            renderAdminView();
-          } catch (err) { showToast(err.message); }
+          try { const res = await api('/api/auth/change-password', { method: 'POST', body: Object.fromEntries(new FormData(e.target).entries()) }); state.user = res.user; showToast(res.message); renderAdminView(); }
+          catch (err) { showToast(err.message); }
+        });
+        document.getElementById('sec-logout-all').addEventListener('click', async () => {
+          await api('/api/auth/logout-all', { method: 'POST' }); state.user = null; showToast('Signed out from all devices'); navigate('apply');
+        });
+        document.getElementById('btn-mfa-start')?.addEventListener('click', async () => {
+          try { state.mfaSetupData = await api('/api/auth/mfa/setup', { method: 'POST' }); renderAdminView(); }
+          catch (err) { showToast(err.message); }
+        });
+        document.getElementById('mfa-enable-form')?.addEventListener('submit', async (e) => {
+          e.preventDefault();
+          try { const res = await api('/api/auth/mfa/enable', { method: 'POST', body: { code: e.target.code.value } }); state.user.mfaEnabled = true; state.mfaVerified = true; state.mfaSetupData = null; showToast(res.message); renderAdminView(); }
+          catch (err) { showToast(err.message); }
+        });
+        document.getElementById('mfa-disable-form')?.addEventListener('submit', async (e) => {
+          e.preventDefault();
+          try { const res = await api('/api/auth/mfa/disable', { method: 'POST', body: { password: e.target.password.value } }); state.user.mfaEnabled = false; showToast(res.message); renderAdminView(); }
+          catch (err) { showToast(err.message); }
         });
       }
     } catch (err) {
@@ -2024,43 +1912,35 @@
   }
 
   // ---------------------------------------------------------------------------
-  // Boot & Global Events
+  // Boot
   // ---------------------------------------------------------------------------
   async function boot() {
     loadDraft();
 
-    document.querySelectorAll('[data-nav]').forEach((el) =>
-      el.addEventListener('click', (e) => {
-        e.preventDefault();
-        navigate(el.dataset.nav);
-      })
-    );
+    document.querySelectorAll('[data-nav]').forEach((el) => el.addEventListener('click', (e) => { e.preventDefault(); navigate(el.dataset.nav); }));
     document.getElementById('mobile-menu-btn').addEventListener('click', (e) => {
-      const isOpen = document.getElementById('main-nav').classList.toggle('open');
-      e.currentTarget.setAttribute('aria-expanded', String(isOpen));
+      const open = document.getElementById('main-nav').classList.toggle('open');
+      e.currentTarget.setAttribute('aria-expanded', String(open));
     });
     document.getElementById('app-modal-close').addEventListener('click', closeModal);
-    document.getElementById('app-modal').addEventListener('click', (e) => {
-      if (e.target.id === 'app-modal') closeModal();
-    });
-    document.addEventListener('keydown', (e) => {
-      if (e.key === 'Escape') closeModal();
-    });
+    document.getElementById('app-modal').addEventListener('click', (e) => { if (e.target.id === 'app-modal') closeModal(); });
+    document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeModal(); });
 
     try {
       const cfg = await api('/api/config');
       state.settings = cfg.settings;
       state.roles = cfg.roles;
       state.emailConfigured = cfg.emailConfigured;
+      state.csrfToken = cfg.csrfToken || '';
       state.user = cfg.user;
+      state.mfaVerified = cfg.mfaVerified !== false;
       prefillFromUser();
     } catch (err) {
       showToast('Could not load server configuration: ' + err.message, 5000);
     }
 
     const hashView = (window.location.hash || '#apply').replace('#', '');
-    const valid = ['apply', 'about', 'auth', 'my', 'hr', 'admin'];
-    navigate(valid.includes(hashView) ? hashView : 'apply');
+    navigate(['apply', 'about', 'auth', 'my', 'hr', 'admin'].includes(hashView) ? hashView : 'apply');
   }
 
   boot();

@@ -5,15 +5,29 @@
   "main": "backend/server.js",
   "scripts": {
     "start": "node backend/server.js",
-    "dev": "node --watch backend/server.js"
+    "dev": "node --watch backend/server.js",
+    "test": "node --test backend/tests/*.test.js",
+    "check": "node --check backend/server.js && node --check backend/app.js && node --check frontend/app.js",
+    "cleanup:orphans": "node backend/jobs/cleanupOrphans.js"
   },
   "dependencies": {
+    "argon2": "^0.45.3",
+    "bullmq": "^6.9.3",
     "dotenv": "^16.4.7",
     "express": "^4.21.2",
     "express-async-errors": "^3.1.1",
     "express-rate-limit": "^8.7.6",
+    "helmet": "^9.0.0",
+    "ioredis": "^6.2.0",
     "mongodb": "^7.10.1",
-    "multer": "^1.4.5-lts.2",
-    "nodemailer": "^10.6.11"
+    "multer": "^2.5.0",
+    "nodemailer": "^10.6.11",
+    "otpauth": "^9.6.0",
+    "rate-limit-redis": "^6.0.2",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "mongodb-memory-server": "^12.1.0",
+    "supertest": "^7.3.2"
   }
 }

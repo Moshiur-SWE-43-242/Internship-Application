@@ -1,0 +1,424 @@
+'use strict';
+
+const express = require('express');
+const {
+  getCollection,
+  getSettings,
+  setSettings,
+  getSmtp,
+  getSmtpMetadata,
+  setSmtp,
+  computeEffectiveRoleState,
+} = require('../../lib/db');
+const {
+  requireAdmin,
+  sanitizeUser,
+  revokeAllUserSessions,
+  revokeSessionById,
+} = require('../../lib/auth');
+const { isSmtpConfigured, sendMailDirect } = require('../../lib/mailer');
+const { isValidEmail, CAMPAIGN_STATUSES, stripUnsafeText } = require('../../lib/validators');
+const { logAudit } = require('../audit/audit.service');
+
+const router = express.Router();
+
+router.use(requireAdmin);
+
+router.get('/overview', async (_req, res) => {
+  const applications = getCollection('applications');
+  const users = getCollection('users');
+  const outbox = getCollection('outbox');
+
+  const [
+    roles, totalUsers, verifiedUsers, suspendedUsers, hrStaffCount, adminCount,
+    totalApplications, pendingReviews, shortlisted, emailsSent, roleCounts,
+    statusCounts, smtp, settings, auditCount, activeSessions,
+  ] = await Promise.all([
+    getCollection('roles').find({}, { projection: { _id: 0 } }).sort({ sortOrder: 1 }).toArray(),
+    users.countDocuments(),
+    users.countDocuments({ verified: true }),
+    users.countDocuments({ suspended: true }),
+    users.countDocuments({ role: 'hr' }),
+    users.countDocuments({ role: 'admin' }),
+    applications.countDocuments(),
+    applications.countDocuments({ status: 'New' }),
+    applications.countDocuments({ status: { $in: ['Shortlisted', 'Interview', 'Selected'] } }),
+    outbox.countDocuments({ status: 'sent_smtp' }),
+    applications.aggregate([{ $group: { _id: '$positionId', count: { $sum: 1 } } }]).toArray(),
+    applications.aggregate([{ $group: { _id: '$status', count: { $sum: 1 } } }]).toArray(),
+    getSmtp(),
+    getSettings(),
+    getCollection('auditLogs').countDocuments(),
+    getCollection('sessions').countDocuments({ expiresAt: { $gt: Date.now() } }),
+  ]);
+
+  const byRole = {};
+  roles.forEach((r) => (byRole[r.id] = 0));
+  roleCounts.forEach(({ _id, count }) => (byRole[_id] = count));
+
+  const byStatus = { New: 0, Shortlisted: 0, Interview: 0, Selected: 0, Rejected: 0 };
+  statusCounts.forEach(({ _id, count }) => { if (_id) byStatus[_id] = count; });
+
+  res.json({
+    totalUsers,
+    verifiedUsers,
+    suspendedUsers,
+    hrStaffCount,
+    adminCount,
+    totalApplications,
+    pendingReviews,
+    shortlisted,
+    emailsSent,
+    auditCount,
+    activeSessions,
+    emailConfigured: isSmtpConfigured(smtp),
+    applicationsOpen: Boolean(settings.applicationsOpen),
+    byRole,
+    byStatus,
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Users, Suspension, & HR Assignment Management
+// ---------------------------------------------------------------------------
+router.get('/users', async (_req, res) => {
+  const [users, assignments] = await Promise.all([
+    getCollection('users').find({}, { projection: { _id: 0, passwordHash: 0, mfaSecretEncrypted: 0, mfaBackupCodeHashes: 0, mfaPendingSecretEncrypted: 0, mfaPendingBackupHashes: 0 } }).toArray(),
+    getCollection('hrAssignments').find({}, { projection: { _id: 0 } }).toArray(),
+  ]);
+
+  const assignMap = new Map();
+  for (const a of assignments) {
+    if (!assignMap.has(a.userId)) assignMap.set(a.userId, []);
+    assignMap.get(a.userId).push(a.roleId);
+  }
+
+  res.json({
+    users: users.map((u) => sanitizeUser(u, assignMap.get(u.id) || [])),
+  });
+});
+
+router.patch('/users/:id', async (req, res) => {
+  const users = getCollection('users');
+  const target = await users.findOne({ id: req.params.id });
+  if (!target) return res.status(404).json({ error: 'User not found.' });
+
+  const changes = {};
+  if (req.body.role !== undefined) {
+    if (!['user', 'hr', 'admin'].includes(req.body.role)) {
+      return res.status(400).json({ error: 'Invalid role. Must be user, hr, or admin.' });
+    }
+    if (target.id === req.user.id && req.body.role !== 'admin') {
+      return res.status(400).json({ error: 'You cannot remove your own Admin role.' });
+    }
+    if (target.role === 'admin' && req.body.role !== 'admin') {
+      const otherAdmins = await users.countDocuments({ role: 'admin', suspended: { $ne: true }, id: { $ne: target.id } });
+      if (otherAdmins === 0) {
+        return res.status(400).json({ error: 'Cannot demote the only active Administrator account.' });
+      }
+    }
+    changes.role = req.body.role;
+  }
+
+  if (req.body.verified !== undefined) {
+    changes.verified = Boolean(req.body.verified);
+  }
+
+  if (req.body.suspended !== undefined) {
+    const suspend = Boolean(req.body.suspended);
+    if (suspend && target.id === req.user.id) {
+      return res.status(400).json({ error: 'You cannot suspend your own active Admin account.' });
+    }
+    if (suspend && target.role === 'admin') {
+      const otherAdmins = await users.countDocuments({ role: 'admin', suspended: { $ne: true }, id: { $ne: target.id } });
+      if (otherAdmins === 0) {
+        return res.status(400).json({ error: 'Cannot suspend the only active Administrator account.' });
+      }
+    }
+    changes.suspended = suspend;
+    changes.suspendedReason = suspend ? stripUnsafeText(req.body.suspendedReason, 400) : '';
+  }
+
+  if (Object.keys(changes).length) {
+    await users.updateOne({ id: req.params.id }, { $set: changes });
+    if (changes.suspended === true || changes.role !== undefined) {
+      await revokeAllUserSessions(target.id);
+    }
+    await logAudit({
+      action: 'admin.user_updated',
+      targetType: 'user',
+      targetId: target.id,
+      metadata: changes,
+      req,
+    });
+  }
+
+  const assigned = await getCollection('hrAssignments').find({ userId: target.id }, { projection: { roleId: 1, _id: 0 } }).toArray();
+  res.json({ user: sanitizeUser({ ...target, ...changes }, assigned.map((a) => a.roleId)) });
+});
+
+/**
+ * Assign/replace the list of recruitment roles an HR member is allowed to access.
+ */
+router.put('/users/:id/assignments', async (req, res) => {
+  const target = await getCollection('users').findOne({ id: req.params.id });
+  if (!target) return res.status(404).json({ error: 'User not found.' });
+
+  const roleIds = Array.isArray(req.body.roleIds)
+    ? [...new Set(req.body.roleIds.map((x) => stripUnsafeText(x, 64)).filter(Boolean))]
+    : [];
+
+  const existingRoles = await getCollection('roles').find({ id: { $in: roleIds } }, { projection: { id: 1 } }).toArray();
+  const validRoleIds = existingRoles.map((r) => r.id);
+
+  const col = getCollection('hrAssignments');
+  await col.deleteMany({ userId: target.id });
+  if (validRoleIds.length) {
+    const now = new Date().toISOString();
+    await col.insertMany(
+      validRoleIds.map((roleId) => ({
+        _id: `${target.id}:${roleId}`,
+        userId: target.id,
+        roleId,
+        assignedBy: req.user.id,
+        assignedByName: req.user.name,
+        assignedAt: now,
+      }))
+    );
+  }
+
+  await logAudit({
+    action: 'admin.hr_assignments_updated',
+    targetType: 'user',
+    targetId: target.id,
+    metadata: { roleIds: validRoleIds },
+    req,
+  });
+
+  res.json({ userId: target.id, assignedRoleIds: validRoleIds, message: 'HR recruitment assignments updated.' });
+});
+
+router.delete('/users/:id', async (req, res) => {
+  if (req.params.id === req.user.id) {
+    return res.status(400).json({ error: 'You cannot delete your own active Admin account.' });
+  }
+  const target = await getCollection('users').findOne({ id: req.params.id });
+  if (!target) return res.status(404).json({ error: 'User not found.' });
+  if (target.role === 'admin') {
+    const otherAdmins = await getCollection('users').countDocuments({ role: 'admin', suspended: { $ne: true }, id: { $ne: target.id } });
+    if (otherAdmins === 0) {
+      return res.status(400).json({ error: 'Cannot delete the only active Administrator account.' });
+    }
+  }
+
+  await getCollection('users').deleteOne({ id: target.id });
+  await getCollection('sessions').deleteMany({ userId: target.id });
+  await getCollection('hrAssignments').deleteMany({ userId: target.id });
+  await logAudit({ action: 'admin.user_deleted', targetType: 'user', targetId: target.id, metadata: { email: target.email }, req });
+  res.json({ ok: true });
+});
+
+// ---------------------------------------------------------------------------
+// Active Session Management
+// ---------------------------------------------------------------------------
+router.get('/sessions', async (_req, res) => {
+  const [sessions, users] = await Promise.all([
+    getCollection('sessions').find({ expiresAt: { $gt: Date.now() } }, { projection: { _id: 0, tokenHash: 0 } }).sort({ lastActiveAt: -1 }).toArray(),
+    getCollection('users').find({}, { projection: { id: 1, name: 1, email: 1, role: 1, _id: 0 } }).toArray(),
+  ]);
+  const userMap = new Map(users.map((u) => [u.id, u]));
+  res.json({
+    sessions: sessions.map((s) => ({
+      ...s,
+      user: userMap.get(s.userId) || null,
+    })),
+  });
+});
+
+router.delete('/sessions/:id', async (req, res) => {
+  const removed = await revokeSessionById(req.params.id);
+  if (!removed) return res.status(404).json({ error: 'Session not found.' });
+  await logAudit({ action: 'admin.session_revoked', targetType: 'session', targetId: req.params.id, req });
+  res.json({ ok: true });
+});
+
+// ---------------------------------------------------------------------------
+// Site Settings & Email Templates
+// ---------------------------------------------------------------------------
+router.put('/settings', async (req, res) => {
+  const settings = await getSettings();
+  const allowed = [
+    'companyName', 'tagline', 'recruitmentTitle', 'officialEmail', 'supportEmail',
+    'location', 'recruitmentType', 'internshipType', 'internshipDuration',
+    'weeklyCommitment', 'targetApplicants', 'applicationsOpen', 'announcementBanner',
+    'unpaidNotice', 'aboutSummary', 'chairmanMessage', 'managingDirectorMessage',
+    'aboutMission', 'aboutVision', 'confirmationMessage', 'mfaRequiredForPrivileged',
+  ];
+  for (const key of allowed) {
+    if (req.body[key] !== undefined) {
+      if (key === 'applicationsOpen' || key === 'mfaRequiredForPrivileged') {
+        settings[key] = Boolean(req.body[key]);
+      } else {
+        settings[key] = stripUnsafeText(req.body[key], 4000);
+      }
+    }
+  }
+  if (req.body.emailTemplates && typeof req.body.emailTemplates === 'object') {
+    settings.emailTemplates = {
+      statusUpdateSubject: stripUnsafeText(req.body.emailTemplates.statusUpdateSubject, 200),
+      statusUpdateBody: stripUnsafeText(req.body.emailTemplates.statusUpdateBody, 3000),
+    };
+  }
+  await setSettings(settings);
+  await logAudit({ action: 'admin.settings_updated', targetType: 'settings', targetId: 'site', req });
+  res.json({ settings, message: 'Site settings saved and applied live.' });
+});
+
+// ---------------------------------------------------------------------------
+// Recruitment Campaign & Role Management
+// ---------------------------------------------------------------------------
+router.put('/roles/:id', async (req, res) => {
+  const roles = getCollection('roles');
+  const role = await roles.findOne({ id: req.params.id }, { projection: { _id: 0 } });
+  if (!role) return res.status(404).json({ error: 'Role not found.' });
+
+  const strFields = ['title', 'shortDesc', 'overview', 'campaignName'];
+  for (const f of strFields) {
+    if (req.body[f] !== undefined) role[f] = stripUnsafeText(req.body[f], 2000);
+  }
+  if (req.body.status !== undefined) {
+    if (!CAMPAIGN_STATUSES.includes(req.body.status)) {
+      return res.status(400).json({ error: `Status must be one of: ${CAMPAIGN_STATUSES.join(', ')}` });
+    }
+    role.status = req.body.status;
+    role.open = req.body.status === 'published';
+  } else if (req.body.open !== undefined) {
+    role.open = Boolean(req.body.open);
+    role.status = role.open ? 'published' : 'closed';
+  }
+  if (req.body.openAt !== undefined) {
+    role.openAt = req.body.openAt ? stripUnsafeText(req.body.openAt, 64) : null;
+  }
+  if (req.body.closeAt !== undefined) {
+    role.closeAt = req.body.closeAt ? stripUnsafeText(req.body.closeAt, 64) : null;
+  }
+
+  const listFields = ['requirements', 'preferredSkills', 'responsibilities', 'tools', 'outcomes'];
+  for (const f of listFields) {
+    if (Array.isArray(req.body[f])) {
+      role[f] = req.body[f].map((x) => stripUnsafeText(x, 400)).filter(Boolean).slice(0, 40);
+    }
+  }
+
+  await roles.updateOne({ id: req.params.id }, { $set: role });
+  await logAudit({
+    action: 'admin.role_updated',
+    targetType: 'role',
+    targetId: role.id,
+    metadata: { status: role.status, openAt: role.openAt, closeAt: role.closeAt },
+    req,
+  });
+
+  const { isOpen, effectiveStatus } = computeEffectiveRoleState(role);
+  res.json({
+    role: { ...role, isOpen, effectiveStatus },
+    message: `${role.title} updated live.`,
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Encrypted SMTP Configuration & Redacted Outbox
+// ---------------------------------------------------------------------------
+router.get('/smtp', async (_req, res) => {
+  const [meta, smtp, settings] = await Promise.all([getSmtpMetadata(), getSmtp(), getSettings()]);
+  res.json({
+    ...meta,
+    fromEmail: meta.fromEmail || settings.supportEmail,
+    emailConfigured: isSmtpConfigured(smtp),
+  });
+});
+
+router.put('/smtp', async (req, res) => {
+  const settings = await getSettings();
+  await setSmtp({
+    enabled: Boolean(req.body.enabled),
+    host: req.body.host,
+    port: req.body.port,
+    secure: req.body.secure,
+    user: req.body.user,
+    pass: req.body.pass || '',
+    fromName: req.body.fromName || 'M-Square Devs Recruitment',
+    fromEmail: req.body.fromEmail || settings.supportEmail,
+  });
+
+  const smtp = await getSmtp();
+  await logAudit({ action: 'admin.smtp_updated', targetType: 'smtp', targetId: 'config', metadata: { enabled: smtp.enabled, host: smtp.host }, req });
+  res.json({
+    ok: true,
+    emailConfigured: isSmtpConfigured(smtp),
+    message: isSmtpConfigured(smtp)
+      ? 'SMTP credentials encrypted (AES-256-GCM) and active.'
+      : 'SMTP settings saved (encrypted) but incomplete.',
+  });
+});
+
+router.post('/smtp/test', async (req, res) => {
+  const to = String(req.body.to || req.user.email).trim();
+  if (!isValidEmail(to)) return res.status(400).json({ error: 'Enter a valid test recipient email.' });
+
+  const mailResult = await sendMailDirect({
+    to,
+    recipientName: req.user.name,
+    category: 'test',
+    subject: 'M-Square Devs SMTP Test Email',
+    html: `<div style="font-family:Segoe UI,Arial,sans-serif;padding:24px;background:#f4f7fc;"><div style="max-width:520px;margin:auto;background:#fff;border-radius:12px;overflow:hidden;border:1px solid #cbd5e1;"><div style="background:#0b1f3a;color:#22d3ee;padding:18px 24px;font-weight:700;">M-Square Devs — SMTP Connection Test</div><div style="padding:20px 24px;color:#334155;"><p>Hi <strong>${req.user.firstName}</strong>,</p><p>Your M-Square Devs email system is working properly!</p></div></div></div>`,
+    text: `Hi ${req.user.firstName}, your M-Square Devs SMTP test succeeded.`,
+  });
+
+  if (mailResult.status !== 'sent_smtp') {
+    return res.status(mailResult.status === 'not_configured' ? 503 : 502).json(mailResult);
+  }
+  res.json(mailResult);
+});
+
+router.get('/outbox', async (_req, res) => {
+  const list = await getCollection('outbox')
+    .find({}, { projection: { html: 0, _id: 0 } })
+    .sort({ sentAt: -1 })
+    .limit(200)
+    .toArray();
+  res.json({ emails: list });
+});
+
+router.get('/outbox/:id', async (req, res) => {
+  const email = await getCollection('outbox').findOne({ id: req.params.id }, { projection: { _id: 0 } });
+  if (!email) return res.status(404).json({ error: 'Email not found.' });
+  if (email.redacted || ['otp_verification', 'password_reset', 'mfa_code'].includes(email.category)) {
+    const { html, ...safeMeta } = email;
+    return res.json({ email: { ...safeMeta, html: '', redacted: true } });
+  }
+  res.json({ email });
+});
+
+// ---------------------------------------------------------------------------
+// Audit Log Viewer (Paginated)
+// ---------------------------------------------------------------------------
+router.get('/audit-logs', async (req, res) => {
+  const page = Math.max(1, Number.parseInt(req.query.page || '1', 10) || 1);
+  const limit = Math.min(100, Math.max(1, Number.parseInt(req.query.limit || '30', 10) || 30));
+  const actionFilter = stripUnsafeText(req.query.action, 80);
+  const filter = actionFilter ? { action: actionFilter } : {};
+
+  const col = getCollection('auditLogs');
+  const [total, logs] = await Promise.all([
+    col.countDocuments(filter),
+    col.find(filter, { projection: { _id: 0 } }).sort({ createdAt: -1 }).skip((page - 1) * limit).limit(limit).toArray(),
+  ]);
+
+  res.json({
+    logs,
+    pagination: { page, limit, total, totalPages: Math.max(1, Math.ceil(total / limit)) },
+  });
+});
+
+module.exports = router;
