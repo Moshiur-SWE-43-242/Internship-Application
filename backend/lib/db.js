@@ -435,6 +435,8 @@ async function ensureIndexes() {
     safeCreate('auditLogs', { actorId: 1, createdAt: -1 }),
     safeCreate('auditLogs', { targetType: 1, targetId: 1, createdAt: -1 }),
     safeCreate('outbox', { sentAt: -1 }),
+    safeCreate('deletionRequests', { userId: 1 }, { unique: true, partialFilterExpression: { active: true } }),
+    safeCreate('deletionRequests', { status: 1, submittedAt: -1 }),
   ]);
 }
 
@@ -511,7 +513,7 @@ async function importLegacyData(opts = {}) {
   if (migration?.status === 'complete') return;
 
   if (!migration) {
-    const collectionNames = ['settings', 'smtp', 'roles', 'users', 'otps', 'sessions', 'applications', 'outbox'];
+    const collectionNames = ['settings', 'smtp', 'roles', 'users', 'otps', 'sessions', 'applications', 'outbox', 'deletionRequests'];
     const counts = await Promise.all(collectionNames.map((name) => getCollection(name).countDocuments()));
     if (counts.some((count) => count > 0)) {
       await metadata.insertOne({ _id: 'json-import-v1', status: 'complete', skipped: 'db-already-populated', completedAt: new Date() });

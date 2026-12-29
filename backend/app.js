@@ -6,7 +6,7 @@ const express = require('express');
 const path = require('path');
 
 const { pingDatabase, getCollection, getSettings, getSmtp, computeEffectiveRoleState } = require('./lib/db');
-const { attachUser, sanitizeUser } = require('./lib/auth');
+const { attachUser, sanitizeUser, mfaRequiredForPrivileged } = require('./lib/auth');
 const { isSmtpConfigured } = require('./lib/mailer');
 const { isQueueEnabled } = require('./lib/queue');
 const { securityHeadersMiddleware } = require('./middleware/security');
@@ -19,6 +19,7 @@ const formsRoutes = require('./modules/forms/forms.routes');
 const applicationsRoutes = require('./modules/applications/applications.routes');
 const hrRoutes = require('./modules/hr/hr.routes');
 const adminRoutes = require('./modules/admin/admin.routes');
+const privacyRoutes = require('./modules/privacy/privacy.routes');
 
 function createApp() {
   const app = express();
@@ -74,15 +75,30 @@ function createApp() {
         const { isOpen, effectiveStatus } = computeEffectiveRoleState(r);
         return { ...r, open: isOpen, effectiveStatus };
       })
-      .filter((r) => req.user?.role === 'admin' || r.effectiveStatus !== 'archived');
+      .filter((r) => req.user?.role === 'admin' || !['draft', 'archived'].includes(r.effectiveStatus));
+
+    const publicSettingsKeys = [
+      'companyName', 'tagline', 'recruitmentTitle', 'officialEmail', 'supportEmail',
+      'location', 'recruitmentType', 'internshipType', 'internshipDuration',
+      'weeklyCommitment', 'targetApplicants', 'applicationsOpen', 'announcementBanner',
+      'unpaidNotice', 'aboutSummary', 'chairmanMessage', 'managingDirectorMessage',
+      'aboutMission', 'aboutVision',
+    ];
+    const clientSettings = req.user?.role === 'admin'
+      ? settings
+      : Object.fromEntries(publicSettingsKeys.filter((key) => settings[key] !== undefined).map((key) => [key, settings[key]]));
+    const privilegedPolicy = req.user && ['admin', 'hr'].includes(req.user.role)
+      ? mfaRequiredForPrivileged(settings)
+      : false;
 
     res.json({
-      settings,
+      settings: clientSettings,
       roles,
       emailConfigured: isSmtpConfigured(smtp),
       csrfToken,
       user: sanitizeUser(req.user, req.assignedRoleIds),
       mfaVerified: Boolean(!req.user || !req.user.mfaEnabled || req.sessionDoc?.mfaVerified),
+      mfaRequiredForPrivileged: privilegedPolicy,
     });
   });
 
@@ -95,6 +111,7 @@ function createApp() {
   app.use('/api/applications', applicationsRoutes);
   app.use('/api/hr', hrRoutes);
   app.use('/api/admin', adminRoutes);
+  app.use('/api/privacy', privacyRoutes);
 
   // Unknown API route handler
   app.use('/api/*', notFoundApiHandler);

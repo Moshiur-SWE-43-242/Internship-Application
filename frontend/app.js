@@ -92,6 +92,7 @@
     csrfToken: '',
     user: null,
     mfaVerified: true,
+    mfaRequiredForPrivileged: false,
     // Auth UI
     authTab: 'login', // login | register | verify | forgot | reset | mfa
     resetEmail: '',
@@ -121,6 +122,9 @@
   };
 
   let lastFocusedBeforeModal = null;
+  let cookiePreferencesOpener = null;
+  let cookieConsent = null;
+  const COOKIE_CONSENT_VERSION = 1;
 
   // ---------------------------------------------------------------------------
   // Safety & DOM Utilities
@@ -183,6 +187,109 @@
     showToast._t = setTimeout(() => el.classList.remove('show'), ms);
   }
 
+  function readCookieConsent() {
+    try {
+      const saved = JSON.parse(localStorage.getItem('msd_cookie_preferences') || 'null');
+      if (!saved || saved.version !== COOKIE_CONSENT_VERSION || typeof saved.analytics !== 'boolean' || typeof saved.marketing !== 'boolean') return null;
+      return saved;
+    } catch {
+      return null;
+    }
+  }
+
+  function updateCookieConsentUI() {
+    const banner = document.getElementById('cookie-consent-banner');
+    const backdrop = document.getElementById('cookie-preferences-backdrop');
+    if (banner) banner.hidden = Boolean(cookieConsent) || !backdrop.hidden;
+  }
+
+  function closeCookiePreferences() {
+    const backdrop = document.getElementById('cookie-preferences-backdrop');
+    if (!backdrop || backdrop.hidden) return;
+    backdrop.hidden = true;
+    updateCookieConsentUI();
+    (cookiePreferencesOpener || document.getElementById('cookie-settings-trigger'))?.focus();
+  }
+
+  function openCookiePreferences() {
+    const backdrop = document.getElementById('cookie-preferences-backdrop');
+    if (!backdrop) return;
+    cookiePreferencesOpener = document.activeElement;
+    document.getElementById('cookie-analytics').checked = Boolean(cookieConsent && cookieConsent.analytics);
+    document.getElementById('cookie-marketing').checked = Boolean(cookieConsent && cookieConsent.marketing);
+    backdrop.hidden = false;
+    document.getElementById('cookie-preferences-close').focus();
+    updateCookieConsentUI();
+  }
+
+  function saveCookieConsent(analytics, marketing) {
+    const next = {
+      version: COOKIE_CONSENT_VERSION,
+      updatedAt: new Date().toISOString(),
+      essential: true,
+      analytics: Boolean(analytics),
+      marketing: Boolean(marketing),
+    };
+    try {
+      localStorage.setItem('msd_cookie_preferences', JSON.stringify(next));
+      cookieConsent = next;
+      document.getElementById('cookie-preferences-backdrop').hidden = true;
+      updateCookieConsentUI();
+      (cookiePreferencesOpener || document.getElementById('cookie-settings-trigger'))?.focus();
+      return true;
+    } catch {
+      if (next.analytics || next.marketing) {
+        showToast('Could not save your preferences. Optional categories remain disabled.');
+        return false;
+      }
+      cookieConsent = next;
+      document.getElementById('cookie-preferences-backdrop').hidden = true;
+      updateCookieConsentUI();
+      (cookiePreferencesOpener || document.getElementById('cookie-settings-trigger'))?.focus();
+      showToast('Non-essential categories are disabled for this visit; your choice could not be saved.');
+      return false;
+    }
+  }
+
+  function initializeCookieConsent() {
+    cookieConsent = readCookieConsent();
+    updateCookieConsentUI();
+
+    document.getElementById('cookie-settings-trigger').addEventListener('click', openCookiePreferences);
+    document.getElementById('cookie-customize').addEventListener('click', openCookiePreferences);
+    document.getElementById('cookie-accept').addEventListener('click', () => saveCookieConsent(true, true));
+    document.getElementById('cookie-reject').addEventListener('click', () => saveCookieConsent(false, false));
+    document.getElementById('cookie-preferences-reject').addEventListener('click', () => saveCookieConsent(false, false));
+    document.getElementById('cookie-preferences-save').addEventListener('click', () => {
+      saveCookieConsent(document.getElementById('cookie-analytics').checked, document.getElementById('cookie-marketing').checked);
+    });
+    document.getElementById('cookie-preferences-cancel').addEventListener('click', closeCookiePreferences);
+    document.getElementById('cookie-preferences-close').addEventListener('click', closeCookiePreferences);
+    document.getElementById('cookie-preferences-backdrop').addEventListener('click', (event) => {
+      if (event.target.id === 'cookie-preferences-backdrop') closeCookiePreferences();
+    });
+    document.addEventListener('keydown', (event) => {
+      const backdrop = document.getElementById('cookie-preferences-backdrop');
+      if (backdrop.hidden) return;
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        closeCookiePreferences();
+        return;
+      }
+      if (event.key !== 'Tab') return;
+      const focusable = Array.from(backdrop.querySelectorAll('button:not([disabled]), input:not([disabled])'));
+      const first = focusable[0];
+      const last = focusable[focusable.length - 1];
+      if (event.shiftKey && document.activeElement === first) {
+        event.preventDefault();
+        last.focus();
+      } else if (!event.shiftKey && document.activeElement === last) {
+        event.preventDefault();
+        first.focus();
+      }
+    });
+  }
+
   async function api(url, opts = {}) {
     const method = (opts.method || 'GET').toUpperCase();
     const isFormData = opts.body instanceof FormData;
@@ -212,6 +319,7 @@
     }
     if (res.status === 403 && data.mfaRequired) {
       state.mfaVerified = false;
+      if (data.mfaSetupRequired) state.mfaRequiredForPrivileged = true;
       state.authTab = 'mfa';
       navigate('auth');
       throw new Error(data.error || 'MFA verification required.');
@@ -366,9 +474,13 @@
       showToast('Admin Panel is restricted to Administrators.');
       view = state.user ? 'apply' : 'auth';
     }
-    if ((view === 'hr' || view === 'admin') && state.user?.mfaEnabled && !state.mfaVerified) {
-      state.authTab = 'mfa';
-      view = 'auth';
+    if ((view === 'hr' || view === 'admin') && state.user) {
+      const needsEnrollment = state.mfaRequiredForPrivileged && !state.user.mfaEnabled;
+      const needsVerification = state.user.mfaEnabled && !state.mfaVerified;
+      if (needsEnrollment || needsVerification) {
+        state.authTab = 'mfa';
+        view = 'auth';
+      }
     }
     if (view === 'my' && !state.user) view = 'auth';
 
@@ -381,12 +493,152 @@
     syncShell();
     window.scrollTo({ top: 0, behavior: 'smooth' });
 
+    if (view === 'home') renderHomeView();
     if (view === 'apply') renderApplyView();
     if (view === 'about') renderAboutView();
     if (view === 'auth') renderAuthView();
     if (view === 'my') renderMyApplicationsView();
     if (view === 'hr') renderHrView();
     if (view === 'admin') renderAdminView();
+  }
+
+  // ---------------------------------------------------------------------------
+  // VIEW 0: Animated Glassmorphic Hero Landing Page
+  // ---------------------------------------------------------------------------
+  function renderHomeView() {
+    const s = state.settings;
+    const container = document.getElementById('view-home');
+    if (!container) return;
+
+    const openRolesCount = state.roles.filter((r) => r.open).length;
+    const isOpen = Boolean(s.applicationsOpen);
+    const canApply = isOpen && openRolesCount > 0;
+    const trackCount = state.roles.length;
+
+    container.innerHTML = `
+      <div class="landing-hero">
+        <div class="hero-grid-overlay" aria-hidden="true"></div>
+        <div class="hero-aurora hero-aurora-1" aria-hidden="true"></div>
+        <div class="hero-aurora hero-aurora-2" aria-hidden="true"></div>
+
+        <div class="landing-hero-inner">
+          <div>
+            <div class="hero-live-pill hero-stagger-1">
+              <span class="pulse-dot ${canApply ? '' : 'closed'}" aria-hidden="true"></span>
+              <span>${canApply ? `Cohort 2026 Open • ${openRolesCount} ${openRolesCount === 1 ? 'role' : 'roles'} accepting applications` : isOpen ? 'Cohort 2026 is open • No roles currently available' : 'Cohort 2026 applications are closed'}</span>
+            </div>
+
+            <h1 class="landing-title hero-stagger-2">
+              Build practical skills.<br />
+              Grow with<br />
+              <span class="gradient-text">${esc(s.companyName || 'M-Square Devs')}</span>
+            </h1>
+
+            <p class="landing-subtitle hero-stagger-3">
+              <strong>${esc(s.tagline || 'Innovating Ideas. Building Solutions. Empowering Futures.')}</strong><br />
+              A remote, learning-focused ${esc(s.internshipDuration || '16 weeks')} internship for university students, fresh graduates, and emerging designers ready to turn curiosity into capability.
+            </p>
+
+            <div class="landing-cta-row hero-stagger-4">
+              <button type="button" class="btn-hero-primary" id="hero-start-apply">
+                <span>${canApply ? 'Start your application' : 'View application details'}</span>
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="5" y1="12" x2="19" y2="12"/><polyline points="12 5 19 12 12 19"/></svg>
+              </button>
+              <button type="button" class="btn-hero-glass" id="hero-explore-roles">Explore internship tracks</button>
+            </div>
+
+            <div class="hero-stats-glass hero-stagger-5">
+              <div class="hero-stat-tile"><strong>${canApply ? openRolesCount : 0}</strong><span>Roles accepting</span></div>
+              <div class="hero-stat-tile"><strong>${esc(s.recruitmentType || 'Remote')}</strong><span>Work mode</span></div>
+              <div class="hero-stat-tile"><strong>${esc(s.internshipDuration || '16 Weeks')}</strong><span>Duration</span></div>
+              <div class="hero-stat-tile"><strong>${esc(s.weeklyCommitment || '6–8 hrs/wk')}</strong><span>Commitment</span></div>
+            </div>
+          </div>
+
+          <div class="hero-visual-stack">
+            <div class="hero-float-chip hero-float-chip-top">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#22d3ee" stroke-width="2.2"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
+              <div><strong>Verified &amp; Secure</strong><span>OTP Auth &amp; Protected CVs</span></div>
+            </div>
+
+            <div class="hero-glass-showcase">
+              <img src="assets/official-banner.jpg" alt="M-Square Devs Official Banner" />
+            </div>
+
+            <div class="hero-float-chip hero-float-chip-bottom">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#6ee7b7" stroke-width="2.2"><polyline points="20 6 9 17 4 12"/></svg>
+              <div><strong>${trackCount} Internship ${trackCount === 1 ? 'Track' : 'Tracks'}</strong><span>Tech &amp; Creative Design</span></div>
+            </div>
+
+            <div class="hero-unpaid-strip">
+              <strong>Transparency Notice:</strong> This is an <strong>UNPAID, learning-focused internship</strong> (no salary or stipend). Submitting an application does not promise a permanent job or guarantee employment.
+            </div>
+          </div>
+        </div>
+
+        <div class="hero-scroll-cue" aria-hidden="true">
+          <span>Scroll to explore</span>
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><polyline points="6 9 12 15 18 9"/></svg>
+        </div>
+      </div>
+
+      <section class="landing-section">
+        <div class="landing-section-head">
+          <span class="landing-eyebrow">Open Tracks</span>
+          <h2>Choose Your Internship Track</h2>
+          <p>Click any role card to inspect full requirements, responsibilities, and tools before you apply.</p>
+        </div>
+
+        <div class="role-spec-grid">
+          ${state.roles.map((r) => `
+            <article class="role-spec-card" data-home-role="${esc(r.id)}" tabindex="0" role="button" aria-label="View ${esc(r.title)} specifications">
+              <div style="display:flex;justify-content:space-between;align-items:center;">
+                <div class="role-icon">${ROLE_ICONS[r.id] || ''}</div>
+                <span class="badge ${r.open ? 'badge-open' : 'badge-closed'}">${esc(r.effectiveStatus || (r.open ? 'open' : 'closed'))}</span>
+              </div>
+              <h3>${esc(r.title)}</h3>
+              <p>${esc(r.shortDesc)}</p>
+              <div class="tool-tags">${(r.tools || []).slice(0, 4).map((t) => `<span class="tool-tag">${esc(t)}</span>`).join('')}</div>
+              <div style="display:flex;justify-content:space-between;align-items:center;padding-top:6px;border-top:1px solid rgba(148,163,184,0.2);">
+                <span style="font-size:0.78rem;font-weight:700;color:#4f46e5;">Form v${esc(r.activeFormVersion || 1)}</span>
+                <span style="font-size:0.83rem;font-weight:700;color:#2563eb;">Inspect Specs →</span>
+              </div>
+            </article>`).join('')}
+        </div>
+      </section>
+
+      <section class="landing-section" style="padding-top:8px;">
+        <div class="landing-section-head">
+          <span class="landing-eyebrow">How It Works</span>
+          <h2>Four Simple Steps to Apply</h2>
+          <p>Fast, transparent, mobile-friendly, and backed by instant email confirmation.</p>
+        </div>
+        <div class="steps-glass-grid">
+          <div class="step-glass-card"><span class="step-glass-num">1</span><h3>Create Account &amp; Verify</h3><p>Register and enter the 6-digit verification code sent to your email (valid for 5 minutes).</p></div>
+          <div class="step-glass-card"><span class="step-glass-num">2</span><h3>Select Your Track</h3><p>Pick your preferred role and unlock its tailored technical or creative assessment questions.</p></div>
+          <div class="step-glass-card"><span class="step-glass-num">3</span><h3>Submit Profile &amp; CV</h3><p>Share your Dual/Tri semester details, availability, declarations, and upload a PDF CV (max 10 MB).</p></div>
+          <div class="step-glass-card"><span class="step-glass-num">4</span><h3>Review &amp; Next Steps</h3><p>Receive an instant confirmation email with your Reference ID and full role requirements.</p></div>
+        </div>
+      </section>
+
+      <section class="landing-section" style="padding-top:8px;padding-bottom:74px;">
+        <div class="closing-cta-glass">
+          <h2>Ready to Grow With ${esc(s.companyName || 'M-Square Devs')}?</h2>
+          <p>Bring your curiosity, consistency, and willingness to learn. Start your Internship Recruitment 2026 application in minutes.</p>
+          <div style="display:flex;flex-wrap:wrap;gap:12px;justify-content:center;">
+            <button type="button" class="btn-hero-primary" id="home-bottom-apply">Apply Now →</button>
+            <a class="btn-hero-glass" href="${safeHrefAttr(`mailto:${s.officialEmail || 'm2devs.official@gmail.com'}`, true)}">Official Contact: ${esc(s.officialEmail || 'm2devs.official@gmail.com')}</a>
+          </div>
+        </div>
+      </section>`;
+
+    document.getElementById('hero-start-apply')?.addEventListener('click', () => navigate('apply'));
+    document.getElementById('home-bottom-apply')?.addEventListener('click', () => navigate('apply'));
+    document.getElementById('hero-explore-roles')?.addEventListener('click', () => navigate('about'));
+    container.querySelectorAll('[data-home-role]').forEach((card) => {
+      card.addEventListener('click', () => openRoleSpecModal(card.dataset.homeRole));
+      card.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openRoleSpecModal(card.dataset.homeRole); } });
+    });
   }
 
   async function handleLogout() {
@@ -1174,15 +1426,33 @@
     let cardHtml = '';
 
     if (state.authTab === 'mfa' && state.user) {
-      cardHtml = `
-        <h2 style="margin:0 0 6px;color:#091530;">Two-Factor Verification</h2>
-        <p style="margin:0 0 14px;font-size:0.88rem;color:#475569;">Enter the 6-digit code from your authenticator app (or a one-time backup code).</p>
-        <div class="callout callout-error" id="auth-err" hidden></div>
-        <form id="mfa-verify-form" style="display:flex;flex-direction:column;gap:14px;">
-          <div class="field-group"><label class="field-label">Authenticator / Backup Code</label><input class="input" name="code" placeholder="123456 or XXXXX-XXXXX" required /></div>
-          <button type="submit" class="btn btn-primary" style="width:100%;">Verify &amp; Continue</button>
-          <button type="button" class="btn btn-secondary btn-sm" id="btn-mfa-logout">Sign Out</button>
-        </form>`;
+      if (!state.user.mfaEnabled) {
+        cardHtml = `
+          <h2 style="margin:0 0 6px;color:#091530;">Set up required MFA</h2>
+          <p style="margin:0 0 14px;font-size:0.88rem;color:#475569;">Multi-factor authentication is required for this privileged account. Set up an authenticator before continuing.</p>
+          <div class="callout callout-error" id="auth-err" hidden></div>
+          ${state.mfaSetupData
+            ? `<p style="font-size:0.84rem;">Add this key to your authenticator app:</p>
+              <code style="display:block;padding:8px;background:#f1f5f9;border-radius:8px;word-break:break-all;">${esc(state.mfaSetupData.secretBase32)}</code>
+              <p style="font-size:0.78rem;margin:10px 0 4px;"><strong>Save these backup codes securely:</strong></p>
+              <code style="display:block;padding:8px;background:#fffbeb;border-radius:8px;font-size:0.78rem;">${esc(state.mfaSetupData.backupCodes.join('  '))}</code>
+              <form id="mfa-enable-form" style="display:flex;gap:8px;margin-top:12px;">
+                <input class="input" name="code" inputmode="numeric" autocomplete="one-time-code" aria-label="Authenticator code" placeholder="6-digit code" required />
+                <button type="submit" class="btn btn-primary btn-sm">Enable MFA</button>
+              </form>`
+            : `<button type="button" class="btn btn-primary" id="btn-mfa-start">Set Up Authenticator</button>`}
+          <button type="button" class="btn btn-secondary btn-sm" id="btn-mfa-logout" style="margin-top:12px;">Sign Out</button>`;
+      } else {
+        cardHtml = `
+          <h2 style="margin:0 0 6px;color:#091530;">Two-Factor Verification</h2>
+          <p style="margin:0 0 14px;font-size:0.88rem;color:#475569;">Enter the 6-digit code from your authenticator app (or a one-time backup code).</p>
+          <div class="callout callout-error" id="auth-err" hidden></div>
+          <form id="mfa-verify-form" style="display:flex;flex-direction:column;gap:14px;">
+            <div class="field-group"><label class="field-label">Authenticator / Backup Code</label><input class="input" name="code" autocomplete="one-time-code" placeholder="123456 or XXXXX-XXXXX" required /></div>
+            <button type="submit" class="btn btn-primary" style="width:100%;">Verify &amp; Continue</button>
+            <button type="button" class="btn btn-secondary btn-sm" id="btn-mfa-logout">Sign Out</button>
+          </form>`;
+      }
     } else if (state.authTab === 'verify' && state.user) {
       cardHtml = `
         <h2 style="margin:0 0 6px;color:#091530;">Verify Your Email</h2>
@@ -1266,8 +1536,14 @@
           state.user = res.user; state.authTab = 'verify'; prefillFromUser(); syncShell(); renderAuthView(); showToast(res.message);
         } else {
           const res = await api('/api/auth/login', { method: 'POST', body });
+          state.mfaRequiredForPrivileged = Boolean(res.mfaRequiredForPrivileged);
           state.user = res.user; state.mfaVerified = !res.mfaRequired; prefillFromUser();
-          if (res.mfaRequired) { state.authTab = 'mfa'; renderAuthView(); showToast('Please enter your MFA code.'); }
+          if (res.mfaRequired) {
+            state.authTab = 'mfa';
+            state.mfaSetupData = null;
+            renderAuthView();
+            showToast(res.mfaSetupRequired ? 'Set up MFA to continue to the privileged dashboard.' : 'Please enter your MFA code.');
+          }
           else if (res.needsVerification) { state.authTab = 'verify'; renderAuthView(); showToast('Please verify your email.'); }
           else { showToast(`Welcome back, ${state.user.firstName}!`); navigate(state.user.role === 'admin' ? 'admin' : state.user.role === 'hr' ? 'hr' : 'apply'); }
         }
@@ -1286,6 +1562,30 @@
       } catch (err) { errEl.textContent = err.message; errEl.hidden = false; }
     });
     document.getElementById('btn-mfa-logout')?.addEventListener('click', handleLogout);
+    document.getElementById('btn-mfa-start')?.addEventListener('click', async () => {
+      try {
+        state.mfaSetupData = await api('/api/auth/mfa/setup', { method: 'POST' });
+        renderAuthView();
+      } catch (err) {
+        const errEl = document.getElementById('auth-err');
+        if (errEl) { errEl.textContent = err.message; errEl.hidden = false; }
+      }
+    });
+    document.getElementById('mfa-enable-form')?.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const errEl = document.getElementById('auth-err');
+      if (errEl) errEl.hidden = true;
+      try {
+        const res = await api('/api/auth/mfa/enable', { method: 'POST', body: { code: e.target.code.value } });
+        state.user.mfaEnabled = true;
+        state.mfaVerified = true;
+        state.mfaSetupData = null;
+        showToast(res.message);
+        navigate(state.user.role === 'admin' ? 'admin' : 'hr');
+      } catch (err) {
+        if (errEl) { errEl.textContent = err.message; errEl.hidden = false; }
+      }
+    });
 
     document.getElementById('forgot-form')?.addEventListener('submit', async (e) => {
       e.preventDefault();
@@ -1872,12 +2172,12 @@
               <div class="section-footer"><button type="button" class="btn btn-secondary btn-sm" id="sec-logout-all">Logout All Devices</button><button type="submit" class="btn btn-primary">Update Password</button></div>
             </form>
             <div class="card">
-              <div class="section-header"><h3 class="section-title" style="font-size:1.1rem;">Multi-Factor Authentication (TOTP)</h3><p class="section-desc">Status: <span class="badge ${state.user.mfaEnabled ? 'badge-open' : 'badge-amber'}">${state.user.mfaEnabled ? 'Enabled' : 'Not Enabled'}</span></p></div>
+              <div class="section-header"><h3 class="section-title" style="font-size:1.1rem;">Multi-Factor Authentication (TOTP)</h3><p class="section-desc">Status: <span class="badge ${state.user.mfaEnabled ? 'badge-open' : 'badge-amber'}">${state.user.mfaEnabled ? 'Enabled' : 'Not Enabled'}</span> ${state.mfaRequiredForPrivileged ? '• Required by policy' : '• Optional'}</p></div>
               <div class="section-body" id="mfa-box">
-                ${state.user.mfaEnabled
-                  ? `<form id="mfa-disable-form" style="display:flex;flex-direction:column;gap:10px;"><input class="input" type="password" name="password" placeholder="Confirm password to disable MFA" required /><button type="submit" class="btn btn-danger btn-sm">Disable MFA</button></form>`
-                  : state.mfaSetupData
-                    ? `<p style="font-size:0.84rem;">Add this key to Google Authenticator / Authy:</p><code style="display:block;padding:8px;background:#f1f5f9;border-radius:8px;word-break:break-all;">${esc(state.mfaSetupData.secretBase32)}</code><p style="font-size:0.78rem;margin:8px 0 4px;"><strong>Save Backup Codes:</strong></p><code style="display:block;padding:8px;background:#fffbeb;border-radius:8px;font-size:0.78rem;">${esc(state.mfaSetupData.backupCodes.join('  '))}</code><form id="mfa-enable-form" style="display:flex;gap:8px;margin-top:10px;"><input class="input" name="code" placeholder="6-digit code" required /><button type="submit" class="btn btn-primary btn-sm">Enable</button></form>`
+                ${state.mfaSetupData
+                  ? `<p style="font-size:0.84rem;">Add this key to your authenticator app${state.user.mfaEnabled ? ' (your current authenticator remains active until you confirm this replacement)' : ''}:</p><code style="display:block;padding:8px;background:#f1f5f9;border-radius:8px;word-break:break-all;">${esc(state.mfaSetupData.secretBase32)}</code><p style="font-size:0.78rem;margin:8px 0 4px;"><strong>Save Backup Codes:</strong></p><code style="display:block;padding:8px;background:#fffbeb;border-radius:8px;font-size:0.78rem;">${esc(state.mfaSetupData.backupCodes.join('  '))}</code><form id="mfa-enable-form" style="display:flex;gap:8px;margin-top:10px;"><input class="input" name="code" inputmode="numeric" autocomplete="one-time-code" aria-label="Authenticator code" placeholder="6-digit code" required /><button type="submit" class="btn btn-primary btn-sm">Enable</button></form>`
+                  : state.user.mfaEnabled
+                    ? `<form id="mfa-disable-form" style="display:flex;flex-direction:column;gap:10px;"><label class="field-label">Current authenticator or backup code</label><input class="input" name="currentCode" autocomplete="one-time-code" placeholder="123456 or XXXXX-XXXXX" required /><label class="field-label">Password confirmation</label><input class="input" type="password" name="password" autocomplete="current-password" placeholder="Current password" required /><button type="submit" class="btn btn-danger btn-sm" ${state.mfaRequiredForPrivileged ? 'disabled aria-describedby="mfa-policy-note"' : ''}>Disable MFA</button>${state.mfaRequiredForPrivileged ? '<span id="mfa-policy-note" class="field-help">MFA cannot be disabled while the privileged-account policy is enabled.</span>' : ''}</form><form id="mfa-reset-form" style="display:flex;flex-direction:column;gap:10px;margin-top:14px;"><label class="field-label">Current factor required to replace authenticator</label><input class="input" name="currentCode" autocomplete="one-time-code" placeholder="Authenticator or unused backup code" required /><button type="submit" class="btn btn-secondary btn-sm">Replace Authenticator</button></form>`
                     : `<button type="button" class="btn btn-primary" id="btn-mfa-start">Set Up Authenticator MFA</button>`}
               </div>
             </div>
@@ -1900,9 +2200,16 @@
           try { const res = await api('/api/auth/mfa/enable', { method: 'POST', body: { code: e.target.code.value } }); state.user.mfaEnabled = true; state.mfaVerified = true; state.mfaSetupData = null; showToast(res.message); renderAdminView(); }
           catch (err) { showToast(err.message); }
         });
+        document.getElementById('mfa-reset-form')?.addEventListener('submit', async (e) => {
+          e.preventDefault();
+          try {
+            state.mfaSetupData = await api('/api/auth/mfa/setup', { method: 'POST', body: { currentCode: e.target.currentCode.value } });
+            renderAdminView();
+          } catch (err) { showToast(err.message); }
+        });
         document.getElementById('mfa-disable-form')?.addEventListener('submit', async (e) => {
           e.preventDefault();
-          try { const res = await api('/api/auth/mfa/disable', { method: 'POST', body: { password: e.target.password.value } }); state.user.mfaEnabled = false; showToast(res.message); renderAdminView(); }
+          try { const res = await api('/api/auth/mfa/disable', { method: 'POST', body: { password: e.target.password.value, currentCode: e.target.currentCode.value } }); state.user.mfaEnabled = false; state.mfaSetupData = null; showToast(res.message); renderAdminView(); }
           catch (err) { showToast(err.message); }
         });
       }
@@ -1916,6 +2223,7 @@
   // ---------------------------------------------------------------------------
   async function boot() {
     loadDraft();
+    initializeCookieConsent();
 
     document.querySelectorAll('[data-nav]').forEach((el) => el.addEventListener('click', (e) => { e.preventDefault(); navigate(el.dataset.nav); }));
     document.getElementById('mobile-menu-btn').addEventListener('click', (e) => {
@@ -1934,13 +2242,15 @@
       state.csrfToken = cfg.csrfToken || '';
       state.user = cfg.user;
       state.mfaVerified = cfg.mfaVerified !== false;
+      state.mfaRequiredForPrivileged = Boolean(cfg.mfaRequiredForPrivileged);
       prefillFromUser();
     } catch (err) {
       showToast('Could not load server configuration: ' + err.message, 5000);
     }
 
-    const hashView = (window.location.hash || '#apply').replace('#', '');
-    navigate(['apply', 'about', 'auth', 'my', 'hr', 'admin'].includes(hashView) ? hashView : 'apply');
+    const hashView = (window.location.hash || '#home').replace('#', '');
+    navigate(['home', 'apply', 'about', 'auth', 'my', 'hr', 'admin'].includes(hashView) ? hashView : 'home');
+    if (hashView === 'cookie-settings') openCookiePreferences();
   }
 
   boot();

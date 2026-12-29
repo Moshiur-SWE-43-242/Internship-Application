@@ -3,7 +3,7 @@
 const crypto = require('crypto');
 const argon2 = require('argon2');
 const OTPAuth = require('otpauth');
-const { getCollection } = require('./db');
+const { getCollection, getSettings } = require('./db');
 const {
   sha256Hex,
   timingSafeEqualHex,
@@ -372,6 +372,11 @@ function requireAuth(req, res, next) {
   next();
 }
 
+function mfaRequiredForPrivileged(settings = {}) {
+  const envRequired = ['true', '1'].includes(String(process.env.MFA_REQUIRED_FOR_PRIVILEGED || '').toLowerCase());
+  return envRequired || Boolean(settings.mfaRequiredForPrivileged);
+}
+
 function requireVerified(req, res, next) {
   if (!req.user) {
     return res.status(401).json({ error: 'Please sign in and verify your email first.' });
@@ -383,10 +388,25 @@ function requireVerified(req, res, next) {
 }
 
 function requireMfaIfNeeded(req, res, next) {
-  if (req.user && req.user.mfaEnabled && !req.sessionDoc?.mfaVerified) {
-    return res.status(403).json({ error: 'Multi-factor authentication (MFA) verification required.', mfaRequired: true });
-  }
-  next();
+  if (!req.user || !['admin', 'hr'].includes(req.user.role)) return next();
+
+  Promise.resolve()
+    .then(async () => {
+      const settings = await getSettings();
+      const policyRequired = mfaRequiredForPrivileged(settings);
+      if (policyRequired && !req.user.mfaEnabled) {
+        return res.status(403).json({
+          error: 'MFA enrollment is required before accessing privileged resources.',
+          mfaRequired: true,
+          mfaSetupRequired: true,
+        });
+      }
+      if (req.user.mfaEnabled && !req.sessionDoc?.mfaVerified) {
+        return res.status(403).json({ error: 'Multi-factor authentication (MFA) verification required.', mfaRequired: true });
+      }
+      return next();
+    })
+    .catch(next);
 }
 
 function requireHrOrAdmin(req, res, next) {
@@ -394,10 +414,7 @@ function requireHrOrAdmin(req, res, next) {
   if (req.user.role !== 'hr' && req.user.role !== 'admin') {
     return res.status(403).json({ error: 'Access denied. Only Admins and authorized HR staff can access this resource.' });
   }
-  if (req.user.mfaEnabled && !req.sessionDoc?.mfaVerified) {
-    return res.status(403).json({ error: 'MFA verification required.', mfaRequired: true });
-  }
-  next();
+  return requireMfaIfNeeded(req, res, next);
 }
 
 function requireAdmin(req, res, next) {
@@ -405,10 +422,7 @@ function requireAdmin(req, res, next) {
   if (req.user.role !== 'admin') {
     return res.status(403).json({ error: 'Access denied. Administrator privileges required.' });
   }
-  if (req.user.mfaEnabled && !req.sessionDoc?.mfaVerified) {
-    return res.status(403).json({ error: 'MFA verification required.', mfaRequired: true });
-  }
-  next();
+  return requireMfaIfNeeded(req, res, next);
 }
 
 module.exports = {
@@ -438,6 +452,7 @@ module.exports = {
   attachUser,
   requireAuth,
   requireVerified,
+  mfaRequiredForPrivileged,
   requireMfaIfNeeded,
   requireHrOrAdmin,
   requireAdmin,

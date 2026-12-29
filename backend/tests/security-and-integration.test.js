@@ -8,6 +8,7 @@ const fs = require('fs');
 const path = require('path');
 const os = require('os');
 const crypto = require('crypto');
+const OTPAuth = require('otpauth');
 
 // Configure isolated test environment BEFORE requiring app modules
 const tempUploadsDir = fs.mkdtempSync(path.join(os.tmpdir(), 'msd-test-uploads-'));
@@ -23,7 +24,7 @@ process.env.ADMIN_EMAIL = 'superadmin@test.local';
 process.env.ADMIN_PASSWORD = 'Super@Admin2026!Strong';
 process.env.ADMIN_NAME = 'Test SuperAdmin';
 
-const { initializeDatabase, closeDatabase, getCollection, setSmtp } = require('../lib/db');
+const { initializeDatabase, closeDatabase, getCollection, setSettings, setSmtp } = require('../lib/db');
 const { hashPassword, issueOtp, verifyAndConsumeOtp, verifyPassword, generateMfaSetup, hashToken } = require('../lib/auth');
 const { encryptSecret, decryptSecret, isEncryptedEnvelope } = require('../lib/crypto');
 const { sanitizeCsvValue, buildCsvRow } = require('../lib/csv');
@@ -211,6 +212,31 @@ test('API: Health check, security headers & CSP present', async () => {
   assert.ok(res.headers['content-security-policy'], 'CSP header must be present');
   assert.equal(res.headers['x-content-type-options'], 'nosniff');
   assert.equal(res.headers['x-powered-by'], undefined);
+});
+
+test('Frontend: policy pages and cookie settings are served with navigation links', async () => {
+  const policies = [
+    ['/privacy-policy.html', 'Privacy Policy'],
+    ['/terms-of-service.html', 'Terms of Service'],
+    ['/cookie-policy.html', 'Cookie Policy'],
+    ['/refund-policy.html', 'Refund Policy'],
+  ];
+
+  for (const [url, title] of policies) {
+    const response = await request(app).get(url);
+    assert.equal(response.status, 200, `${url} should load`);
+    assert.match(response.headers['content-type'], /text\/html/);
+    assert.match(response.text, new RegExp(`<h1>${title}<\\/h1>`));
+    assert.match(response.text, /aria-label="Policy navigation"/);
+    assert.match(response.text, /Cookie Settings/);
+  }
+
+  const home = await request(app).get('/');
+  assert.equal(home.status, 200);
+  assert.match(home.text, /id="cookie-settings-trigger"/);
+  assert.match(home.text, /id="cookie-preferences-dialog"/);
+  assert.match(home.text, /id="cookie-accept"/);
+  assert.match(home.text, /id="cookie-reject"/);
 });
 
 test('API: CSRF blocks cookie-authenticated POST without valid token', async () => {
@@ -411,4 +437,211 @@ test('Security: Outbox never persists plaintext OTP HTML for sensitive categorie
   assert.equal(scrubbed.html, undefined);
   assert.ok(!scrubbed.subject.includes('999111'));
   assert.equal(scrubbed.redacted, true);
+});
+
+test('Security: public configuration exposes only approved settings and published role forms', async () => {
+  const roleId = 'private-draft-role';
+  await getCollection('roles').insertOne({
+    _id: roleId,
+    id: roleId,
+    title: 'Unpublished Draft Role',
+    status: 'draft',
+    open: false,
+    sortOrder: 99,
+    activeFormVersion: 1,
+  });
+  await getCollection('formVersions').insertOne({
+    _id: `${roleId}_v1`,
+    id: `${roleId}_v1`,
+    roleId,
+    version: 1,
+    fields: [{ id: 'private-question', type: 'short_text', label: 'Draft-only question' }],
+  });
+  await setSettings({
+    mfaRequiredForPrivileged: true,
+    emailTemplates: { statusUpdateSubject: 'Internal template' },
+  });
+
+  try {
+    const publicConfig = await request(app).get('/api/config');
+    assert.equal(publicConfig.status, 200);
+    assert.equal(publicConfig.body.roles.some((role) => role.id === roleId), false);
+    assert.equal(publicConfig.body.settings.emailTemplates, undefined);
+    assert.equal(publicConfig.body.settings.mfaRequiredForPrivileged, undefined);
+    assert.equal(publicConfig.body.mfaRequiredForPrivileged, false);
+    assert.equal((await request(app).get(`/api/forms/roles/${roleId}`)).status, 404);
+
+    const admin = await loginAs('superadmin@test.local', 'Super@Admin2026!Strong');
+    assert.equal(admin.res.status, 200);
+    assert.equal(admin.res.body.mfaRequiredForPrivileged, true);
+    assert.ok(admin.res.body.user);
+    const adminConfig = await admin.agent.get('/api/config');
+    assert.equal(adminConfig.body.mfaRequiredForPrivileged, true);
+    assert.ok(adminConfig.body.settings.emailTemplates);
+    assert.equal((await admin.agent.get(`/api/forms/roles/${roleId}`)).status, 200);
+  } finally {
+    await getCollection('roles').deleteOne({ id: roleId });
+    await getCollection('formVersions').deleteMany({ roleId });
+    await setSettings({ mfaRequiredForPrivileged: false });
+  }
+});
+
+test('Security: privileged MFA policy requires enrollment and blocks disable', async () => {
+  const userId = 'mfa-policy-admin';
+  const password = 'Policy@Strong2026!';
+  await getCollection('users').insertOne({
+    _id: userId,
+    id: userId,
+    name: 'Policy Admin',
+    firstName: 'Policy',
+    email: 'mfa-policy@test.local',
+    passwordHash: await hashPassword(password),
+    role: 'admin',
+    verified: true,
+    suspended: false,
+    mfaEnabled: false,
+    mfaSecretEncrypted: null,
+    mfaBackupCodeHashes: [],
+    createdAt: new Date().toISOString(),
+  });
+
+  await setSettings({ mfaRequiredForPrivileged: true });
+  try {
+    const admin = await loginAs('mfa-policy@test.local', password);
+    assert.equal(admin.res.body.mfaRequired, true);
+    assert.equal(admin.res.body.mfaSetupRequired, true);
+    const blocked = await admin.agent.get('/api/admin/overview');
+    assert.equal(blocked.status, 403);
+    assert.equal(blocked.body.mfaSetupRequired, true);
+
+    const setup = await admin.agent.post('/api/auth/mfa/setup').set('X-CSRF-Token', admin.csrfToken);
+    assert.equal(setup.status, 200);
+    const totp = new OTPAuth.TOTP({
+      algorithm: 'SHA1',
+      digits: 6,
+      period: 30,
+      secret: OTPAuth.Secret.fromBase32(setup.body.secretBase32),
+    });
+    const enabled = await admin.agent
+      .post('/api/auth/mfa/enable')
+      .set('X-CSRF-Token', admin.csrfToken)
+      .send({ code: totp.generate() });
+    assert.equal(enabled.status, 200);
+    assert.equal((await admin.agent.get('/api/admin/overview')).status, 200);
+
+    const disableBlocked = await admin.agent
+      .post('/api/auth/mfa/disable')
+      .set('X-CSRF-Token', admin.csrfToken)
+      .send({ password, currentCode: totp.generate() });
+    assert.equal(disableBlocked.status, 403);
+  } finally {
+    await setSettings({ mfaRequiredForPrivileged: false });
+  }
+});
+
+test('Security: replacing or disabling enabled MFA requires the current factor', async () => {
+  const userId = 'mfa-rotation-admin';
+  const password = 'Rotation@Strong2026!';
+  await getCollection('users').insertOne({
+    _id: userId,
+    id: userId,
+    name: 'Rotation Admin',
+    firstName: 'Rotation',
+    email: 'mfa-rotation@test.local',
+    passwordHash: await hashPassword(password),
+    role: 'admin',
+    verified: true,
+    suspended: false,
+    mfaEnabled: false,
+    mfaSecretEncrypted: null,
+    mfaBackupCodeHashes: [],
+    createdAt: new Date().toISOString(),
+  });
+
+  const admin = await loginAs('mfa-rotation@test.local', password);
+  const firstSetup = await admin.agent.post('/api/auth/mfa/setup').set('X-CSRF-Token', admin.csrfToken);
+  const makeTotp = (secretBase32) => new OTPAuth.TOTP({
+    algorithm: 'SHA1',
+    digits: 6,
+    period: 30,
+    secret: OTPAuth.Secret.fromBase32(secretBase32),
+  });
+  const firstTotp = makeTotp(firstSetup.body.secretBase32);
+  const firstEnabled = await admin.agent
+    .post('/api/auth/mfa/enable')
+    .set('X-CSRF-Token', admin.csrfToken)
+    .send({ code: firstTotp.generate() });
+  assert.equal(firstEnabled.status, 200);
+
+  const noFactor = await admin.agent.post('/api/auth/mfa/setup').set('X-CSRF-Token', admin.csrfToken);
+  assert.equal(noFactor.status, 401);
+
+  const replacement = await admin.agent
+    .post('/api/auth/mfa/setup')
+    .set('X-CSRF-Token', admin.csrfToken)
+    .send({ currentCode: firstTotp.generate() });
+  assert.equal(replacement.status, 200);
+  const replacementTotp = makeTotp(replacement.body.secretBase32);
+  const replaced = await admin.agent
+    .post('/api/auth/mfa/enable')
+    .set('X-CSRF-Token', admin.csrfToken)
+    .send({ code: replacementTotp.generate() });
+  assert.equal(replaced.status, 200);
+
+  const disableWithoutFactor = await admin.agent
+    .post('/api/auth/mfa/disable')
+    .set('X-CSRF-Token', admin.csrfToken)
+    .send({ password });
+  assert.equal(disableWithoutFactor.status, 401);
+
+  const disabled = await admin.agent
+    .post('/api/auth/mfa/disable')
+    .set('X-CSRF-Token', admin.csrfToken)
+    .send({ password, currentCode: replacementTotp.generate() });
+  assert.equal(disabled.status, 200);
+  assert.equal((await getCollection('users').findOne({ id: userId })).mfaEnabled, false);
+});
+
+test('Privacy: deletion requests are owner-scoped and approval does not erase data without policy', async () => {
+  const applicant = await loginAs('alice@test.local', 'User@Strong2026!');
+  assert.equal(applicant.res.status, 200);
+
+  const created = await applicant.agent
+    .post('/api/privacy/deletion-requests')
+    .set('X-CSRF-Token', applicant.csrfToken)
+    .send({});
+  assert.equal(created.status, 201);
+  assert.equal(created.body.request.status, 'pending');
+  assert.notEqual(created.body.mailStatus, undefined);
+  const requestId = created.body.request.id;
+
+  const duplicate = await applicant.agent
+    .post('/api/privacy/deletion-requests')
+    .set('X-CSRF-Token', applicant.csrfToken)
+    .send({});
+  assert.equal(duplicate.status, 409);
+
+  const mine = await applicant.agent.get('/api/privacy/deletion-requests/mine');
+  assert.equal(mine.status, 200);
+  assert.equal(mine.body.requests.length, 1);
+  assert.equal(mine.body.requests[0].id, requestId);
+
+  const admin = await loginAs('superadmin@test.local', 'Super@Admin2026!Strong');
+  const rejectedWithoutReason = await admin.agent
+    .patch(`/api/admin/deletion-requests/${requestId}`)
+    .set('X-CSRF-Token', admin.csrfToken)
+    .send({ decision: 'reject' });
+  assert.equal(rejectedWithoutReason.status, 400);
+
+  const approved = await admin.agent
+    .patch(`/api/admin/deletion-requests/${requestId}`)
+    .set('X-CSRF-Token', admin.csrfToken)
+    .send({ decision: 'approve', reason: 'Identity verified.' });
+  assert.equal(approved.status, 200);
+  assert.equal(approved.body.request.status, 'approved');
+  assert.equal(approved.body.request.executionState, 'blocked_pending_retention_policy');
+  assert.ok(await getCollection('applications').findOne({ refId: 'MSD-2026-FE0001' }));
+
+  const otherApplicant = await loginAs('bob@test.local', 'User@Strong2026!');
+  assert.equal((await otherApplicant.agent.get('/api/privacy/deletion-requests/mine')).body.requests.length, 0);
 });

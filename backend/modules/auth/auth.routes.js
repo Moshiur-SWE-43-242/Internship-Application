@@ -23,6 +23,7 @@ const {
   getAssignedRoleIds,
   sanitizeUser,
   requireAuth,
+  mfaRequiredForPrivileged,
 } = require('../../lib/auth');
 const { isSmtpConfigured, buildOtpEmail, sendMailDirect } = require('../../lib/mailer');
 const { createLimiter } = require('../../lib/rateLimiter');
@@ -30,6 +31,7 @@ const { normalizeEmail, isValidEmail, validateStrongPassword, stripUnsafeText } 
 const { logAudit } = require('../audit/audit.service');
 
 const router = express.Router();
+const PRIVILEGED_ROLES = new Set(['admin', 'hr']);
 
 const authLimiter = createLimiter({
   prefix: 'auth',
@@ -49,6 +51,22 @@ router.use(authLimiter);
 
 function extractFirstName(fullName) {
   return stripUnsafeText(fullName, 120).replace(/\s+/g, ' ').split(' ')[0] || 'Applicant';
+}
+
+async function verifyCurrentMfa(user, rawCode) {
+  if (!user.mfaEnabled || !user.mfaSecretEncrypted) return false;
+  const code = String(rawCode || '').trim();
+  const secret = decryptMfaSecret(user.mfaSecretEncrypted, user.id);
+  if (verifyTotpCode(secret, code)) return true;
+
+  const normalizedBackup = code.replace(/-/g, '').toUpperCase();
+  if (normalizedBackup.length < 8) return false;
+  const backupHash = hashToken(normalizedBackup);
+  const result = await getCollection('users').updateOne(
+    { id: user.id, mfaBackupCodeHashes: backupHash },
+    { $pull: { mfaBackupCodeHashes: backupHash } }
+  );
+  return result.modifiedCount === 1;
 }
 
 router.post('/register', async (req, res) => {
@@ -156,6 +174,11 @@ router.post('/login', async (req, res) => {
     return res.status(429).json({ error: `Account temporarily locked due to repeated failed attempts. Try again in ${mins} minute(s).` });
   }
 
+  const settings = await getSettings();
+  const mfaPolicyEnabled = mfaRequiredForPrivileged(settings);
+  const mfaSetupRequired = PRIVILEGED_ROLES.has(user.role) && mfaPolicyEnabled && !user.mfaEnabled;
+  const mfaRequired = Boolean(user.mfaEnabled || mfaSetupRequired);
+
   const { valid, needsRehash } = await verifyPassword(password, user.passwordHash);
   if (!valid) {
     const nextFailures = (user.failedLoginCount || 0) + 1;
@@ -179,7 +202,7 @@ router.post('/login', async (req, res) => {
   await users.updateOne({ id: user.id }, { $set: setUpdate });
 
   // Session rotation on login prevents session fixation
-  await rotateSession(req, res, user.id, { mfaVerified: !user.mfaEnabled });
+  await rotateSession(req, res, user.id, { mfaVerified: !mfaRequired });
   const assignedRoleIds = user.role === 'hr' ? await getAssignedRoleIds(user.id) : [];
 
   await logAudit({
@@ -193,7 +216,9 @@ router.post('/login', async (req, res) => {
   res.json({
     user: sanitizeUser(user, assignedRoleIds),
     needsVerification: !user.verified,
-    mfaRequired: Boolean(user.mfaEnabled),
+    mfaRequired,
+    mfaSetupRequired,
+    mfaRequiredForPrivileged: mfaPolicyEnabled,
   });
 });
 
@@ -326,6 +351,10 @@ router.post('/mfa/setup', requireAuth, async (req, res) => {
   if (req.user.role !== 'admin' && req.user.role !== 'hr') {
     return res.status(403).json({ error: 'MFA setup is currently enabled for HR and Admin accounts.' });
   }
+  if (req.user.mfaEnabled && !(await verifyCurrentMfa(req.user, req.body.currentCode))) {
+    return res.status(401).json({ error: 'Enter a valid current authenticator or unused backup code before replacing MFA.' });
+  }
+
   const setup = generateMfaSetup(req.user.email);
   const encrypted = encryptMfaSecret(setup.secretBase32, req.user.id);
   const backupHashes = setup.backupCodes.map((c) => hashToken(c.replace(/-/g, '').toUpperCase()));
@@ -353,8 +382,8 @@ router.post('/mfa/enable', strictOtpLimiter, requireAuth, async (req, res) => {
     return res.status(400).json({ error: 'Invalid authenticator code. Please try again.' });
   }
 
-  await getCollection('users').updateOne(
-    { id: req.user.id },
+  const updated = await getCollection('users').updateOne(
+    { id: req.user.id, mfaPendingSecretEncrypted: pendingEnc },
     {
       $set: {
         mfaEnabled: true,
@@ -364,6 +393,9 @@ router.post('/mfa/enable', strictOtpLimiter, requireAuth, async (req, res) => {
       $unset: { mfaPendingSecretEncrypted: '', mfaPendingBackupHashes: '' },
     }
   );
+  if (updated.matchedCount !== 1) {
+    return res.status(409).json({ error: 'MFA setup changed before verification. Please restart setup.' });
+  }
   await rotateSession(req, res, req.user.id, { mfaVerified: true });
   await logAudit({ action: 'auth.mfa_enabled', actor: req.user, targetType: 'user', targetId: req.user.id, req });
 
@@ -414,9 +446,18 @@ router.post('/mfa/verify', strictOtpLimiter, requireAuth, async (req, res) => {
 });
 
 router.post('/mfa/disable', requireAuth, async (req, res) => {
+  if (req.user.role === 'admin' || req.user.role === 'hr') {
+    const settings = await getSettings();
+    if (mfaRequiredForPrivileged(settings)) {
+      return res.status(403).json({ error: 'MFA is required by policy for privileged accounts and cannot be disabled.' });
+    }
+  }
   const password = String(req.body.password || '');
   const { valid } = await verifyPassword(password, req.user.passwordHash);
   if (!valid) return res.status(401).json({ error: 'Current password is incorrect.' });
+  if (!req.user.mfaEnabled || !(await verifyCurrentMfa(req.user, req.body.currentCode))) {
+    return res.status(401).json({ error: 'Enter a valid current authenticator or unused backup code to disable MFA.' });
+  }
 
   await getCollection('users').updateOne(
     { id: req.user.id },

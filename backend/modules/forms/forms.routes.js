@@ -1,7 +1,7 @@
 'use strict';
 
 const express = require('express');
-const { getCollection } = require('../../lib/db');
+const { getCollection, computeEffectiveRoleState } = require('../../lib/db');
 const { requireAdmin } = require('../../lib/auth');
 const { z, formFieldSchema } = require('../../lib/validators');
 const { logAudit } = require('../audit/audit.service');
@@ -15,6 +15,10 @@ router.get('/roles/:roleId', async (req, res) => {
   const roleId = String(req.params.roleId || '').trim();
   const role = await getCollection('roles').findOne({ id: roleId }, { projection: { _id: 0 } });
   if (!role) return res.status(404).json({ error: 'Role not found.' });
+  const { effectiveStatus } = computeEffectiveRoleState(role);
+  if (req.user?.role !== 'admin' && ['draft', 'archived'].includes(effectiveStatus)) {
+    return res.status(404).json({ error: 'Role not found.' });
+  }
 
   const versionNum = role.activeFormVersion || 1;
   const form = await getCollection('formVersions').findOne(

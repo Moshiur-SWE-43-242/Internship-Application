@@ -16,7 +16,7 @@ const {
   revokeAllUserSessions,
   revokeSessionById,
 } = require('../../lib/auth');
-const { isSmtpConfigured, sendMailDirect } = require('../../lib/mailer');
+const { isSmtpConfigured, sendMailDirect, buildNotificationEmail, sendMail } = require('../../lib/mailer');
 const { isValidEmail, CAMPAIGN_STATUSES, stripUnsafeText } = require('../../lib/validators');
 const { logAudit } = require('../audit/audit.service');
 
@@ -398,6 +398,117 @@ router.get('/outbox/:id', async (req, res) => {
     return res.json({ email: { ...safeMeta, html: '', redacted: true } });
   }
   res.json({ email });
+});
+
+// ---------------------------------------------------------------------------
+// Privacy deletion-request review
+// ---------------------------------------------------------------------------
+router.get('/deletion-requests', async (req, res) => {
+  const page = Math.max(1, Number.parseInt(req.query.page || '1', 10) || 1);
+  const limit = Math.min(100, Math.max(1, Number.parseInt(req.query.limit || '30', 10) || 30));
+  const status = stripUnsafeText(req.query.status, 40);
+  const filter = status ? { status } : {};
+  const col = getCollection('deletionRequests');
+  const [total, requests] = await Promise.all([
+    col.countDocuments(filter),
+    col.find(filter, { projection: { _id: 0 } })
+      .sort({ submittedAt: -1 })
+      .skip((page - 1) * limit)
+      .limit(limit)
+      .toArray(),
+  ]);
+  const userIds = [...new Set(requests.map((item) => item.userId))];
+  const users = userIds.length
+    ? await getCollection('users').find({ id: { $in: userIds } }, { projection: { id: 1, name: 1, email: 1, _id: 0 } }).toArray()
+    : [];
+  const userMap = new Map(users.map((user) => [user.id, user]));
+
+  res.json({
+    requests: requests.map((item) => ({
+      ...item,
+      requester: userMap.get(item.userId) || null,
+    })),
+    pagination: { page, limit, total, totalPages: Math.max(1, Math.ceil(total / limit)) },
+  });
+});
+
+router.patch('/deletion-requests/:id', async (req, res) => {
+  const decision = String(req.body.decision || '');
+  if (!['approve', 'reject'].includes(decision)) {
+    return res.status(400).json({ error: 'Decision must be approve or reject.' });
+  }
+  const reason = stripUnsafeText(req.body.reason, 1000);
+  if (decision === 'reject' && !reason) {
+    return res.status(400).json({ error: 'A reason is required when rejecting a request.' });
+  }
+
+  const requests = getCollection('deletionRequests');
+  const request = await requests.findOne({ id: req.params.id });
+  if (!request) return res.status(404).json({ error: 'Deletion request not found.' });
+  if (request.status !== 'pending') {
+    return res.status(409).json({ error: 'This deletion request has already been reviewed.' });
+  }
+
+  const now = new Date().toISOString();
+  const status = decision === 'approve' ? 'approved' : 'rejected';
+  const executionState = decision === 'approve' ? 'blocked_pending_retention_policy' : '';
+  const update = await requests.updateOne(
+    { id: request.id, status: 'pending', active: true },
+    {
+      $set: {
+        status,
+        executionState,
+        active: decision === 'approve',
+        decisionAt: now,
+        decisionBy: req.user.id,
+        decisionReason: reason || 'Approved for review; no data was deleted.',
+        updatedAt: now,
+      },
+    }
+  );
+  if (update.modifiedCount !== 1) {
+    return res.status(409).json({ error: 'This deletion request has already been reviewed.' });
+  }
+
+  await logAudit({
+    action: 'privacy.deletion_reviewed',
+    targetType: 'deletionRequest',
+    targetId: request.id,
+    metadata: { decision: status, executionState },
+    req,
+  });
+
+  const applicant = await getCollection('users').findOne({ id: request.userId });
+  let mailStatus = 'not_sent';
+  if (applicant) {
+    const settings = await getSettings();
+    const emailPayload = buildNotificationEmail({
+      firstName: applicant.firstName,
+      title: decision === 'approve' ? 'Deletion Request Approved' : 'Deletion Request Update',
+      subject: `M-Square Devs — Deletion Request ${decision === 'approve' ? 'Approved' : 'Reviewed'}`,
+      messageBody: decision === 'approve'
+        ? `Your deletion request (${request.id}) was approved for review. Data erasure is paused until the organization confirms its applicable retention requirements. No data has been deleted. Please contact support if you need more information.`
+        : `Your deletion request (${request.id}) was not approved. Reason: ${reason}`,
+      settings,
+    });
+    const result = await sendMail({
+      to: applicant.email,
+      recipientName: applicant.name,
+      category: 'deletion_request_status',
+      ...emailPayload,
+    });
+    mailStatus = result.status;
+  }
+
+  const updated = await requests.findOne({ id: request.id }, { projection: { _id: 0, userId: 0 } });
+  const mailQueued = mailStatus === 'sent_smtp' || mailStatus === 'queued';
+  res.json({
+    request: updated,
+    mailStatus,
+    message: decision === 'approve'
+      ? `Request approved. Erasure remains paused until the retention policy is confirmed.${mailQueued ? ' The applicant notification was sent or queued.' : ' The applicant notification could not be sent.'}`
+      : `Request rejected.${mailQueued ? ' The applicant notification was sent or queued.' : ' The applicant notification could not be sent.'}`,
+  });
 });
 
 // ---------------------------------------------------------------------------
