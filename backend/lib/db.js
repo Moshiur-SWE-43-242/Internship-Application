@@ -4,10 +4,13 @@ const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
 const { MongoClient } = require('mongodb');
+const logger = require('./logger');
+const { encryptSecret, decryptSecret, isEncryptedEnvelope } = require('./crypto');
+const { UPLOAD_DIR, DATA_DIR, ensureUploadDir } = require('./storage');
+const { DEFAULT_ROLE_FORMS_V1 } = require('./defaultFormSeeds');
 
-const DATA_DIR = path.join(__dirname, '..', '..', 'data');
-const UPLOAD_DIR = path.join(DATA_DIR, 'uploads');
 const DB_FILE = path.join(DATA_DIR, 'db.json');
+
 const CHAIRMAN_MESSAGE =
   'At M-Square Devs, we believe the right opportunity can help a curious learner become a confident builder. Our internship program is designed to make room for questions, practical learning, and thoughtful collaboration. We invite you to bring your curiosity, integrity, and ideas—and to grow with us one meaningful project at a time.';
 const MANAGING_DIRECTOR_MESSAGE =
@@ -15,7 +18,7 @@ const MANAGING_DIRECTOR_MESSAGE =
 
 function ensureDirs() {
   fs.mkdirSync(DATA_DIR, { recursive: true });
-  fs.mkdirSync(UPLOAD_DIR, { recursive: true });
+  ensureUploadDir();
 }
 
 function hashPasswordSync(password) {
@@ -28,6 +31,9 @@ function defaultSeed() {
   const adminEmail = String(process.env.ADMIN_EMAIL || '').trim().toLowerCase();
   const adminPassword = String(process.env.ADMIN_PASSWORD || '');
   const adminName = String(process.env.ADMIN_NAME || 'Portal Administrator').trim();
+
+  const rawSmtpPass = process.env.SMTP_PASS || '';
+  const encryptedSmtpPass = rawSmtpPass ? encryptSecret(rawSmtpPass, 'smtp:pass') : null;
 
   return {
     settings: {
@@ -56,14 +62,19 @@ function defaultSeed() {
         'Empowering the next generation of builders, engineers, and designers in Bangladesh and beyond to create meaningful digital solutions with global standards.',
       confirmationMessage:
         'Thank you for applying to M-Square Devs Internship Recruitment 2026!\nYour application has been successfully submitted. Our recruitment team will review your information. Shortlisted candidates may be contacted for the next stage of the selection process.\n\nStay connected with M-Square Devs.\nInnovating Ideas. Building Solutions. Empowering Futures.',
+      mfaRequiredForPrivileged: process.env.MFA_REQUIRED_FOR_PRIVILEGED === 'true',
+      emailTemplates: {
+        statusUpdateSubject: 'Update on your M-Square Devs application ({{refId}})',
+        statusUpdateBody: 'Your application for {{positionTitle}} has been updated to: {{status}}.\n\n{{note}}',
+      },
     },
     smtp: {
-      enabled: Boolean(process.env.SMTP_HOST && process.env.SMTP_USER && process.env.SMTP_PASS),
+      enabled: Boolean(process.env.SMTP_HOST && process.env.SMTP_USER && rawSmtpPass),
       host: process.env.SMTP_HOST || '',
       port: Number(process.env.SMTP_PORT || 465),
       secure: String(process.env.SMTP_SECURE || 'true') === 'true',
       user: process.env.SMTP_USER || '',
-      pass: process.env.SMTP_PASS || '',
+      passEncrypted: encryptedSmtpPass,
       fromName: process.env.SMTP_FROM_NAME || 'M-Square Devs Recruitment',
       fromEmail: process.env.SMTP_FROM_EMAIL || 'm2devs.support@gmail.com',
     },
@@ -74,6 +85,11 @@ function defaultSeed() {
         title: 'Frontend Development Intern',
         shortDesc: 'Build responsive, modern interfaces using HTML, CSS, JavaScript, React.js & Next.js.',
         open: true,
+        status: 'published',
+        openAt: null,
+        closeAt: null,
+        campaignName: 'Internship Recruitment 2026',
+        activeFormVersion: 1,
         overview:
           'Work alongside product designers and engineers to translate Figma layouts into responsive, accessible, fast web interfaces using modern React and Next.js ecosystems.',
         requirements: [
@@ -107,6 +123,11 @@ function defaultSeed() {
         title: 'Backend Development Intern',
         shortDesc: 'Develop reliable APIs, server logic, authentication, and databases with Node.js & SQL/NoSQL.',
         open: true,
+        status: 'published',
+        openAt: null,
+        closeAt: null,
+        campaignName: 'Internship Recruitment 2026',
+        activeFormVersion: 1,
         overview:
           'Learn how real web applications handle data securely behind the scenes—building REST APIs, database schemas, input validation, and authentication flows.',
         requirements: [
@@ -140,6 +161,11 @@ function defaultSeed() {
         title: 'Full Stack Development Intern',
         shortDesc: 'Connect frontend interfaces with backend APIs, databases, and end-to-end authentication.',
         open: true,
+        status: 'published',
+        openAt: null,
+        closeAt: null,
+        campaignName: 'Internship Recruitment 2026',
+        activeFormVersion: 1,
         overview:
           'Bridge both client and server layers by building cohesive end-to-end features—from UI forms and state management through API endpoints, validation, and persistent storage.',
         requirements: [
@@ -173,6 +199,11 @@ function defaultSeed() {
         title: 'UI/UX Design Intern',
         shortDesc: 'Craft wireframes, interactive prototypes, and user-centered product interfaces in Figma.',
         open: true,
+        status: 'published',
+        openAt: null,
+        closeAt: null,
+        campaignName: 'Internship Recruitment 2026',
+        activeFormVersion: 1,
         overview:
           'Shape intuitive digital experiences by researching user flows, sketching wireframes, designing crisp responsive interfaces, and iterating based on real feedback.',
         requirements: [
@@ -206,6 +237,11 @@ function defaultSeed() {
         title: 'Graphic & Brand Design Intern',
         shortDesc: 'Design social media visuals, banners, logos, and cohesive brand identity systems.',
         open: true,
+        status: 'published',
+        openAt: null,
+        closeAt: null,
+        campaignName: 'Internship Recruitment 2026',
+        activeFormVersion: 1,
         overview:
           'Strengthen M-Square Devs’ visual voice across social channels, announcements, presentations, and brand identity assets with crisp, modern typography and color discipline.',
         requirements: [
@@ -243,29 +279,68 @@ function defaultSeed() {
         passwordHash: hashPasswordSync(adminPassword),
         role: 'admin',
         verified: true,
+        suspended: false,
+        suspendedReason: '',
+        mfaEnabled: false,
+        mfaSecretEncrypted: null,
+        mfaBackupCodeHashes: [],
         mustChangePassword: true,
         createdAt: new Date().toISOString(),
         lastLoginAt: null,
       },
     ] : [],
-    otps: [],        // { email, codeHash, expiresAt, attempts, createdAt, lastSentAt }
-    sessions: [],    // { tokenHash, userId, expiresAt, createdAt }
-    applications: [], // submitted applications
-    outbox: [],      // saved emails (always logs metadata; keeps full HTML for local preview / admin audit)
+    otps: [],
+    sessions: [],
+    applications: [],
+    outbox: [],
   };
 }
 
 let mongoClient;
 let mongoDb;
+let supportsTransactions = false;
+
+function getClient() {
+  if (!mongoClient) throw new Error('MongoDB is not connected.');
+  return mongoClient;
+}
 
 function getCollection(name) {
   if (!mongoDb) throw new Error('MongoDB is not connected. Set MONGODB_URI and restart the server.');
   return mongoDb.collection(name);
 }
 
-function readLegacyData() {
+/**
+ * Runs an operation inside a MongoDB transaction when connected to a Replica Set / Atlas.
+ * Falls back gracefully on standalone MongoDB instances (e.g., local single-node dev).
+ */
+async function runWithOptionalTransaction(fn) {
+  if (!supportsTransactions || process.env.MONGODB_TRANSACTIONS === 'false') {
+    return fn(null);
+  }
+  const session = getClient().startSession();
+  try {
+    let result;
+    await session.withTransaction(async () => {
+      result = await fn(session);
+    });
+    return result;
+  } catch (err) {
+    // Standalone server throws error code 20 (IllegalOperation) for transactions
+    if (err?.code === 20 || /replica set|Transaction numbers are only allowed/i.test(err?.message || '')) {
+      supportsTransactions = false;
+      logger.warn('MongoDB does not support transactions (standalone); continuing without transaction');
+      return fn(null);
+    }
+    throw err;
+  } finally {
+    await session.endSession();
+  }
+}
+
+function readLegacyData({ skipLegacyFile = false } = {}) {
   ensureDirs();
-  if (!fs.existsSync(DB_FILE)) {
+  if (skipLegacyFile || !fs.existsSync(DB_FILE)) {
     const seeded = defaultSeed();
     if (!seeded.users.length) {
       throw new Error('No legacy data/db.json was found. Set ADMIN_EMAIL and ADMIN_PASSWORD in .env to bootstrap the first administrator.');
@@ -279,35 +354,175 @@ function readLegacyData() {
   if (!users.length) {
     throw new Error('The legacy database has no administrator. Set ADMIN_EMAIL and ADMIN_PASSWORD in .env to bootstrap one.');
   }
+
+  // Encrypt legacy plaintext SMTP password before inserting into MongoDB
+  const smtp = { ...defaults.smtp, ...(data.smtp || {}) };
+  if (smtp.pass && typeof smtp.pass === 'string' && !smtp.passEncrypted) {
+    smtp.passEncrypted = encryptSecret(smtp.pass, 'smtp:pass');
+    delete smtp.pass;
+  }
+
   return {
     ...defaults,
     ...data,
     settings: { ...defaults.settings, ...(data.settings || {}) },
-    smtp: { ...defaults.smtp, ...(data.smtp || {}) },
-    roles: data.roles || defaults.roles,
-    users,
-    otps: data.otps || [],
+    smtp,
+    roles: (data.roles || defaults.roles).map((r) => ({
+      ...r,
+      status: r.status || (r.open === false ? 'closed' : 'published'),
+      openAt: r.openAt || null,
+      closeAt: r.closeAt || null,
+      campaignName: r.campaignName || 'Internship Recruitment 2026',
+      activeFormVersion: r.activeFormVersion || 1,
+    })),
+    users: users.map((u) => ({
+      ...u,
+      email: String(u.email || '').trim().toLowerCase(),
+      suspended: Boolean(u.suspended),
+      mfaEnabled: Boolean(u.mfaEnabled),
+      mfaSecretEncrypted: u.mfaSecretEncrypted || null,
+      mfaBackupCodeHashes: Array.isArray(u.mfaBackupCodeHashes) ? u.mfaBackupCodeHashes : [],
+    })),
+    otps: [], // Never import stale OTPs
     sessions: data.sessions || [],
     applications: data.applications || [],
-    outbox: data.outbox || [],
+    // Strip HTML from any historical OTP emails during import
+    outbox: (data.outbox || []).map((e) => {
+      if (['otp_verification', 'password_reset', 'mfa_code'].includes(e.category)) {
+        const { html, ...safe } = e;
+        return { ...safe, subject: 'Your M-Square Devs Verification Code', redacted: true };
+      }
+      return e;
+    }),
   };
 }
 
-async function importLegacyData() {
+async function ensureIndexes() {
+  const safeCreate = async (col, spec, opts) => {
+    try {
+      await getCollection(col).createIndex(spec, opts);
+    } catch (err) {
+      // Never crash or delete existing data on legacy duplicate collisions; log loudly!
+      if (err.code === 11000 || err.code === 85 || err.code === 86) {
+        logger.warn(`Index warning on ${col}`, { spec, error: err.message });
+      } else {
+        throw err;
+      }
+    }
+  };
+
+  await Promise.all([
+    safeCreate('users', { email: 1 }, { unique: true }),
+    safeCreate('users', { id: 1 }, { unique: true }),
+    safeCreate('users', { role: 1 }),
+    safeCreate('roles', { id: 1 }, { unique: true }),
+    safeCreate('roles', { status: 1, sortOrder: 1 }),
+    safeCreate('applications', { refId: 1 }, { unique: true }),
+    safeCreate('applications', { userId: 1, positionId: 1 }, { unique: true }),
+    safeCreate('applications', { userId: 1, submittedAt: -1 }),
+    safeCreate('applications', { positionId: 1, status: 1, submittedAt: -1 }),
+    safeCreate('applications', { status: 1, submittedAt: -1 }),
+    safeCreate('sessions', { tokenHash: 1 }, { unique: true }),
+    safeCreate('sessions', { userId: 1 }),
+    safeCreate('sessions', { expiresOn: 1 }, { expireAfterSeconds: 0 }),
+    safeCreate('otps', { email: 1, purpose: 1 }, { unique: true }),
+    safeCreate('otps', { expiresOn: 1 }, { expireAfterSeconds: 0 }),
+    safeCreate('hrAssignments', { userId: 1, roleId: 1 }, { unique: true }),
+    safeCreate('hrAssignments', { roleId: 1 }),
+    safeCreate('formVersions', { roleId: 1, version: 1 }, { unique: true }),
+    safeCreate('formVersions', { id: 1 }, { unique: true }),
+    safeCreate('auditLogs', { createdAt: -1 }),
+    safeCreate('auditLogs', { actorId: 1, createdAt: -1 }),
+    safeCreate('auditLogs', { targetType: 1, targetId: 1, createdAt: -1 }),
+    safeCreate('outbox', { sentAt: -1 }),
+    safeCreate('deletionRequests', { userId: 1 }, { unique: true, partialFilterExpression: { active: true } }),
+    safeCreate('deletionRequests', { status: 1, submittedAt: -1 }),
+  ]);
+}
+
+async function seedDefaultFormVersions() {
+  const formVersions = getCollection('formVersions');
+  const roles = await getCollection('roles').find({}, { projection: { _id: 0 } }).toArray();
+  const now = new Date().toISOString();
+
+  for (const role of roles) {
+    const existing = await formVersions.findOne({ roleId: role.id, version: 1 });
+    if (!existing && DEFAULT_ROLE_FORMS_V1[role.id]) {
+      const id = `${role.id}_v1`;
+      await formVersions.insertOne({
+        _id: id,
+        id,
+        roleId: role.id,
+        version: 1,
+        published: true,
+        immutable: true,
+        fields: DEFAULT_ROLE_FORMS_V1[role.id],
+        createdBy: 'system',
+        createdAt: now,
+      });
+    }
+    if (!role.activeFormVersion || !role.status) {
+      await getCollection('roles').updateOne(
+        { id: role.id },
+        {
+          $set: {
+            activeFormVersion: role.activeFormVersion || 1,
+            status: role.status || (role.open === false ? 'closed' : 'published'),
+            campaignName: role.campaignName || 'Internship Recruitment 2026',
+            openAt: role.openAt !== undefined ? role.openAt : null,
+            closeAt: role.closeAt !== undefined ? role.closeAt : null,
+          },
+        }
+      );
+    }
+  }
+}
+
+/**
+ * Scrubs any legacy OTP HTML/codes stored in outbox and encrypts any legacy plaintext SMTP password.
+ * Safe, non-destructive, idempotent upgrade migration.
+ */
+async function runSecurityMigrations() {
+  // 1. Encrypt plaintext SMTP password if present
+  const smtpDoc = await getCollection('smtp').findOne({ _id: 'config' });
+  if (smtpDoc && typeof smtpDoc.pass === 'string' && smtpDoc.pass.length > 0 && !isEncryptedEnvelope(smtpDoc.passEncrypted)) {
+    const encrypted = encryptSecret(smtpDoc.pass, 'smtp:pass');
+    await getCollection('smtp').updateOne(
+      { _id: 'config' },
+      { $set: { passEncrypted: encrypted }, $unset: { pass: '' } }
+    );
+    logger.info('Migrated legacy plaintext SMTP password to AES-256-GCM encrypted envelope');
+  }
+
+  // 2. Scrub OTP HTML/subjects from historical outbox entries
+  const res = await getCollection('outbox').updateMany(
+    { category: { $in: ['otp_verification', 'password_reset', 'mfa_code'] }, redacted: { $ne: true } },
+    {
+      $unset: { html: '' },
+      $set: { subject: '[Redacted Verification Email]', redacted: true },
+    }
+  );
+  if (res.modifiedCount > 0) {
+    logger.info('Redacted legacy OTP email content from outbox', { count: res.modifiedCount });
+  }
+}
+
+async function importLegacyData(opts = {}) {
   const metadata = getCollection('metadata');
   const migration = await metadata.findOne({ _id: 'json-import-v1' });
   if (migration?.status === 'complete') return;
 
   if (!migration) {
-    const collectionNames = ['settings', 'smtp', 'roles', 'users', 'otps', 'sessions', 'applications', 'outbox'];
+    const collectionNames = ['settings', 'smtp', 'roles', 'users', 'otps', 'sessions', 'applications', 'outbox', 'deletionRequests'];
     const counts = await Promise.all(collectionNames.map((name) => getCollection(name).countDocuments()));
     if (counts.some((count) => count > 0)) {
-      throw new Error('The configured MongoDB database is not empty. Automatic JSON import was stopped to avoid mixing datasets; choose an empty database or migrate its records manually.');
+      await metadata.insertOne({ _id: 'json-import-v1', status: 'complete', skipped: 'db-already-populated', completedAt: new Date() });
+      return;
     }
-    await metadata.insertOne({ _id: 'json-import-v1', status: 'in_progress', startedAt: new Date(), source: DB_FILE });
+    await metadata.insertOne({ _id: 'json-import-v1', status: 'in_progress', startedAt: new Date(), source: opts.skipLegacyFile ? 'seed' : DB_FILE });
   }
 
-  const data = readLegacyData();
+  const data = readLegacyData(opts);
   const upsertDocuments = async (collectionName, documents, getId) => {
     if (!documents.length) return;
     const collection = getCollection(collectionName);
@@ -324,10 +539,6 @@ async function importLegacyData() {
   await upsertDocuments('smtp', [{ ...data.smtp, id: 'config' }], () => 'config');
   await upsertDocuments('roles', data.roles.map((role, index) => ({ ...role, sortOrder: index })), (role) => role.id);
   await upsertDocuments('users', data.users, (user) => user.id);
-  await upsertDocuments('otps', data.otps.map((otp) => ({
-    ...otp,
-    expiresOn: new Date(otp.expiresAt),
-  })), (otp) => otp.email);
   await upsertDocuments('sessions', data.sessions.map((session) => ({
     ...session,
     expiresOn: new Date(session.expiresAt),
@@ -336,41 +547,55 @@ async function importLegacyData() {
   await upsertDocuments('outbox', data.outbox, (email) => email.id);
   await metadata.updateOne({ _id: 'json-import-v1' }, { $set: { status: 'complete', completedAt: new Date() } });
 
-  console.log(`[DB] Imported legacy JSON data into MongoDB (${data.users.length} users, ${data.applications.length} applications).`);
+  logger.info('Imported legacy JSON data into MongoDB', {
+    users: data.users.length,
+    applications: data.applications.length,
+  });
 }
 
-async function initializeDatabase() {
+async function initializeDatabase(overrideConfig = {}) {
   ensureDirs();
-  const uri = String(process.env.MONGODB_URI || '').trim();
-  const databaseName = String(process.env.MONGODB_DB || '').trim();
+  const uri = String(overrideConfig.mongoUri || process.env.MONGODB_URI || '').trim();
+  const databaseName = String(overrideConfig.mongoDb || process.env.MONGODB_DB || '').trim();
   if (!uri || !databaseName) {
     throw new Error('MONGODB_URI and MONGODB_DB are required. Set both in the ignored .env file.');
   }
 
-  mongoClient = new MongoClient(uri);
+  if (mongoClient) {
+    await mongoClient.close().catch(() => {});
+    mongoClient = null;
+    mongoDb = null;
+  }
+
+  mongoClient = new MongoClient(uri, {
+    maxPoolSize: 20,
+    minPoolSize: 2,
+    serverSelectionTimeoutMS: 10000,
+  });
   await mongoClient.connect();
   mongoDb = mongoClient.db(databaseName);
 
-  await Promise.all([
-    getCollection('users').createIndex({ email: 1 }, { unique: true }),
-    getCollection('roles').createIndex({ id: 1 }, { unique: true }),
-    getCollection('applications').createIndex({ refId: 1 }, { unique: true }),
-    getCollection('applications').createIndex({ userId: 1, submittedAt: -1 }),
-    getCollection('applications').createIndex({ positionId: 1, status: 1 }),
-    getCollection('sessions').createIndex({ tokenHash: 1 }, { unique: true }),
-    getCollection('sessions').createIndex({ expiresOn: 1 }, { expireAfterSeconds: 0 }),
-    getCollection('otps').createIndex({ email: 1 }, { unique: true }),
-    getCollection('otps').createIndex({ expiresOn: 1 }, { expireAfterSeconds: 0 }),
-    getCollection('outbox').createIndex({ sentAt: -1 }),
-  ]);
+  // Detect replica-set transaction support cleanly
+  try {
+    const hello = await mongoDb.command({ hello: 1 });
+    supportsTransactions = Boolean(hello.setName || hello.msg === 'isdbgrid');
+  } catch {
+    supportsTransactions = false;
+  }
 
-  await importLegacyData();
+  await importLegacyData({ skipLegacyFile: Boolean(overrideConfig.skipLegacyFile) });
+  await ensureIndexes();
+  await seedDefaultFormVersions();
+  await runSecurityMigrations();
+
+  logger.info('MongoDB initialized', { database: databaseName, transactions: supportsTransactions });
 }
 
 async function closeDatabase() {
   if (mongoClient) await mongoClient.close();
   mongoClient = null;
   mongoDb = null;
+  supportsTransactions = false;
 }
 
 async function pingDatabase() {
@@ -384,20 +609,110 @@ async function getSettings() {
     ...settings,
     chairmanMessage: settings.chairmanMessage || CHAIRMAN_MESSAGE,
     managingDirectorMessage: settings.managingDirectorMessage || MANAGING_DIRECTOR_MESSAGE,
+    mfaRequiredForPrivileged: Boolean(settings.mfaRequiredForPrivileged),
+    emailTemplates: settings.emailTemplates || {
+      statusUpdateSubject: 'Update on your M-Square Devs application ({{refId}})',
+      statusUpdateBody: 'Your application for {{positionTitle}} has been updated to: {{status}}.\n\n{{note}}',
+    },
   };
 }
 
+/**
+ * Reads SMTP config and decrypts password strictly in memory.
+ * Environment variable SMTP_PASS overrides DB secret if set (secret manager preferred).
+ */
 async function getSmtp() {
-  const { _id, id, ...smtp } = await getCollection('smtp').findOne({ _id: 'config' }) || {};
-  return smtp;
+  const doc = await getCollection('smtp').findOne({ _id: 'config' }) || {};
+  const { _id, id, pass, passEncrypted, ...rest } = doc;
+  let decryptedPass = '';
+
+  if (process.env.SMTP_PASS) {
+    decryptedPass = process.env.SMTP_PASS;
+  } else if (passEncrypted) {
+    try {
+      decryptedPass = decryptSecret(passEncrypted, 'smtp:pass');
+    } catch (err) {
+      logger.error('Failed to decrypt SMTP password — check SECRETS_ENCRYPTION_KEY', { error: err.message });
+    }
+  } else if (typeof pass === 'string' && pass) {
+    decryptedPass = pass;
+  }
+
+  return {
+    ...rest,
+    pass: decryptedPass,
+    hasPassword: Boolean(decryptedPass || passEncrypted || pass),
+  };
+}
+
+async function getSmtpMetadata() {
+  const doc = await getCollection('smtp').findOne({ _id: 'config' }) || {};
+  const hasPassword = Boolean(process.env.SMTP_PASS || doc.passEncrypted || doc.pass);
+  return {
+    enabled: Boolean(doc.enabled),
+    host: doc.host || '',
+    port: Number(doc.port || 465),
+    secure: doc.secure !== undefined ? Boolean(doc.secure) : true,
+    user: doc.user || '',
+    hasPassword,
+    encryptedAtRest: Boolean(doc.passEncrypted || process.env.SMTP_PASS),
+    source: process.env.SMTP_PASS ? 'environment' : doc.passEncrypted ? 'encrypted_db' : 'none',
+    fromName: doc.fromName || 'M-Square Devs Recruitment',
+    fromEmail: doc.fromEmail || '',
+  };
 }
 
 async function setSettings(settings) {
   await getCollection('settings').updateOne({ _id: 'site' }, { $set: settings }, { upsert: true });
 }
 
-async function setSmtp(smtp) {
-  await getCollection('smtp').updateOne({ _id: 'config' }, { $set: smtp }, { upsert: true });
+async function setSmtp(smtpInput) {
+  const existing = await getCollection('smtp').findOne({ _id: 'config' }) || {};
+  const updateDoc = {
+    id: 'config',
+    enabled: Boolean(smtpInput.enabled),
+    host: String(smtpInput.host || '').trim(),
+    port: Number(smtpInput.port || 465),
+    secure: Boolean(smtpInput.secure),
+    user: String(smtpInput.user || '').trim(),
+    fromName: String(smtpInput.fromName || 'M-Square Devs Recruitment').trim(),
+    fromEmail: String(smtpInput.fromEmail || '').trim(),
+  };
+
+  if (smtpInput.pass) {
+    updateDoc.passEncrypted = encryptSecret(smtpInput.pass, 'smtp:pass');
+  } else if (existing.passEncrypted) {
+    updateDoc.passEncrypted = existing.passEncrypted;
+  } else if (typeof existing.pass === 'string' && existing.pass) {
+    updateDoc.passEncrypted = encryptSecret(existing.pass, 'smtp:pass');
+  }
+
+  await getCollection('smtp').updateOne(
+    { _id: 'config' },
+    { $set: updateDoc, $unset: { pass: '' } },
+    { upsert: true }
+  );
+}
+
+/**
+ * Computes effective recruitment campaign availability using status + openAt + closeAt.
+ */
+function computeEffectiveRoleState(role) {
+  if (!role) return { isOpen: false, effectiveStatus: 'closed' };
+  const now = Date.now();
+  const status = role.status || (role.open ? 'published' : 'closed');
+  if (status === 'draft' || status === 'archived' || status === 'closed') {
+    return { isOpen: false, effectiveStatus: status };
+  }
+  const openMs = role.openAt ? Date.parse(role.openAt) : null;
+  const closeMs = role.closeAt ? Date.parse(role.closeAt) : null;
+  if (openMs && Number.isFinite(openMs) && now < openMs) {
+    return { isOpen: false, effectiveStatus: 'scheduled' };
+  }
+  if (closeMs && Number.isFinite(closeMs) && now > closeMs) {
+    return { isOpen: false, effectiveStatus: 'closed' };
+  }
+  return { isOpen: true, effectiveStatus: 'published' };
 }
 
 module.exports = {
@@ -408,9 +723,12 @@ module.exports = {
   closeDatabase,
   pingDatabase,
   getCollection,
+  runWithOptionalTransaction,
   getSettings,
   getSmtp,
+  getSmtpMetadata,
   setSettings,
   setSmtp,
   hashPasswordSync,
+  computeEffectiveRoleState,
 };

@@ -20,8 +20,14 @@
     rel="stylesheet"
   />
   <link rel="stylesheet" href="styles.css" />
+  <link rel="stylesheet" href="glass-theme.css" />
 </head>
 <body>
+  <div class="ambient-bg" aria-hidden="true">
+    <div class="ambient-orb ambient-orb-1"></div>
+    <div class="ambient-orb ambient-orb-2"></div>
+    <div class="ambient-orb ambient-orb-3"></div>
+  </div>
   <a class="skip-link" href="#main-workspace">Skip to main content</a>
   <!-- Optional Live Announcement Banner (Controlled via Admin Panel) -->
   <div class="announcement-bar" id="announcement-bar" hidden></div>
@@ -29,7 +35,7 @@
   <!-- Full-Screen Sticky Header (Official Logo Only on Left) -->
   <header class="topbar">
     <div class="topbar-inner">
-      <a href="#apply" class="brand-link" data-nav="apply" aria-label="M-Square Devs Home">
+      <a href="#home" class="brand-link" data-nav="home" aria-label="M-Square Devs Home">
         <img src="assets/logo.jpg" alt="M-Square Devs Logo" class="brand-logo" />
       </a>
 
@@ -38,7 +44,8 @@
       </button>
 
       <nav class="main-nav" id="main-nav" aria-label="Primary Navigation">
-        <button type="button" class="nav-btn active" data-nav="apply">Apply</button>
+        <button type="button" class="nav-btn active" data-nav="home">Home</button>
+        <button type="button" class="nav-btn" data-nav="apply">Apply</button>
         <button type="button" class="nav-btn" data-nav="about">About &amp; Roles</button>
         <button type="button" class="nav-btn" data-nav="my" id="nav-my-btn" hidden>My Applications</button>
         <button type="button" class="nav-btn nav-btn-accent" data-nav="hr" id="nav-hr-btn" hidden>HR Dashboard</button>
@@ -51,7 +58,8 @@
 
   <!-- Main Full-Screen Workspace -->
   <main class="workspace" id="main-workspace" tabindex="-1">
-    <section id="view-apply" class="view-section"></section>
+    <section id="view-home" class="view-section"></section>
+    <section id="view-apply" class="view-section" hidden></section>
     <section id="view-about" class="view-section" hidden></section>
     <section id="view-auth" class="view-section" hidden></section>
     <section id="view-my" class="view-section" hidden></section>
@@ -78,9 +86,15 @@
         <div>
           <span class="footer-heading">Quick Navigation</span>
           <div class="footer-nav-links">
+            <a href="#home" data-nav="home">Home</a>
             <a href="#apply" data-nav="apply">Apply Now</a>
             <a href="#about" data-nav="about">About &amp; Roles</a>
             <a href="#auth" data-nav="auth" id="footer-auth-link">Sign In</a>
+            <a href="privacy-policy.html">Privacy Policy</a>
+            <a href="terms-of-service.html">Terms of Service</a>
+            <a href="cookie-policy.html">Cookie Policy</a>
+            <a href="refund-policy.html">Refund Policy</a>
+            <button type="button" class="footer-cookie-settings" id="cookie-settings-trigger">Cookie Settings</button>
           </div>
         </div>
       </div>
@@ -90,6 +104,50 @@
       <span id="footer-mode-note">Remote • UNPAID • Learning-Focused Internship</span>
     </div>
   </footer>
+
+  <section class="cookie-consent-banner" id="cookie-consent-banner" role="region" aria-label="Cookie consent" hidden>
+    <div class="cookie-consent-copy">
+      <h2 id="cookie-consent-title">Your privacy choices</h2>
+      <p>Essential cookies support sign-in and request security. Optional analytics and marketing are off unless you choose otherwise. <a href="cookie-policy.html">Read the Cookie Policy</a>.</p>
+    </div>
+    <div class="cookie-consent-actions">
+      <button type="button" class="btn btn-secondary btn-sm" id="cookie-customize">Customize</button>
+      <button type="button" class="btn btn-secondary btn-sm" id="cookie-reject">Reject Non-Essential</button>
+      <button type="button" class="btn btn-primary btn-sm" id="cookie-accept">Accept All</button>
+    </div>
+  </section>
+
+  <div class="cookie-preferences-backdrop" id="cookie-preferences-backdrop" hidden>
+    <section class="cookie-preferences-dialog" id="cookie-preferences-dialog" role="dialog" aria-modal="true" aria-labelledby="cookie-preferences-title" aria-describedby="cookie-preferences-description" tabindex="-1">
+      <div class="cookie-preferences-heading">
+        <div>
+          <span class="landing-eyebrow">Privacy controls</span>
+          <h2 id="cookie-preferences-title">Cookie preferences</h2>
+        </div>
+        <button type="button" class="modal-close" id="cookie-preferences-close" aria-label="Close cookie preferences">&times;</button>
+      </div>
+      <p id="cookie-preferences-description">Essential storage is always active for authentication and security. Optional preferences are not selected unless you choose them.</p>
+      <div class="cookie-preference-list">
+        <label class="cookie-preference-item">
+          <span><strong>Essential</strong><small>Session and CSRF cookies required to operate the portal.</small></span>
+          <input type="checkbox" checked disabled aria-label="Essential cookies always active" />
+        </label>
+        <label class="cookie-preference-item">
+          <span><strong>Analytics</strong><small>Allow future audience measurement tools only if added and consented to.</small></span>
+          <input type="checkbox" id="cookie-analytics" />
+        </label>
+        <label class="cookie-preference-item">
+          <span><strong>Marketing</strong><small>Allow future marketing tools only if added and consented to.</small></span>
+          <input type="checkbox" id="cookie-marketing" />
+        </label>
+      </div>
+      <div class="cookie-preferences-actions">
+        <button type="button" class="btn btn-secondary" id="cookie-preferences-cancel">Cancel</button>
+        <button type="button" class="btn btn-secondary" id="cookie-preferences-reject">Reject Non-Essential</button>
+        <button type="button" class="btn btn-primary" id="cookie-preferences-save">Save Preferences</button>
+      </div>
+    </section>
+  </div>
 
   <!-- Generic Reusable Modal (Role Specification / HR Detail / Email Preview) -->
   <div class="modal-backdrop" id="app-modal" role="dialog" aria-modal="true" aria-labelledby="app-modal-title">
