@@ -1,6 +1,14 @@
 'use strict';
 
 const express = require('express');
+const multer = require('multer');
+const logger = require('../../lib/logger');
+const {
+  BRAND_ASSET_SLOTS,
+  inspectBrandImage,
+  removeBrandAsset,
+  saveBrandAsset,
+} = require('../../lib/brandAssets');
 const {
   getCollection,
   getSettings,
@@ -17,12 +25,121 @@ const {
   revokeSessionById,
 } = require('../../lib/auth');
 const { isSmtpConfigured, sendMailDirect, buildNotificationEmail, sendMail } = require('../../lib/mailer');
+const { CACHE_PREFIX, getCacheStats, invalidateCacheByPattern } = require('../../lib/cache');
 const { isValidEmail, CAMPAIGN_STATUSES, stripUnsafeText } = require('../../lib/validators');
 const { logAudit } = require('../audit/audit.service');
 
 const router = express.Router();
+const brandImageUpload = multer({
+  storage: multer.memoryStorage(),
+  limits: { fileSize: 5 * 1024 * 1024, files: 1 },
+}).single('image');
 
 router.use(requireAdmin);
+
+router.get('/cache/stats', (_req, res) => {
+  res.set('Cache-Control', 'no-store');
+  res.json(getCacheStats());
+});
+
+router.post('/brand-assets/:slot', (req, res, next) => {
+  if (!BRAND_ASSET_SLOTS.has(req.params.slot)) {
+    return res.status(404).json({ error: 'Brand asset slot not found.' });
+  }
+  brandImageUpload(req, res, (err) => {
+    if (err instanceof multer.MulterError) {
+      const error = err.code === 'LIMIT_FILE_SIZE'
+        ? 'Images must be 5 MB or smaller.'
+        : 'Only one image may be uploaded at a time.';
+      return res.status(400).json({ error });
+    }
+    if (err) return res.status(400).json({ error: 'The image upload could not be accepted.' });
+    next();
+  });
+}, async (req, res) => {
+  if (!req.file) return res.status(400).json({ error: 'Choose a JPEG or PNG image.' });
+
+  let image;
+  try {
+    image = inspectBrandImage(req.file.buffer, req.file.mimetype);
+  } catch (err) {
+    return res.status(400).json({ error: err.message });
+  }
+
+  const slot = req.params.slot;
+  const before = await getSettings();
+  const previousFile = before.brandAssets?.[slot];
+  const fileName = await saveBrandAsset(req.file.buffer, image);
+  try {
+    await getCollection('settings').updateOne(
+      { _id: 'site' },
+      { $set: { [`brandAssets.${slot}`]: fileName } },
+      { upsert: true }
+    );
+  } catch (err) {
+    try {
+      await removeBrandAsset(fileName);
+    } catch (cleanupErr) {
+      logger.warn('Could not remove an unregistered brand image after a failed settings update', { error: cleanupErr.message });
+    }
+    throw err;
+  }
+
+  const settings = await getSettings();
+  if (previousFile && !Object.values(settings.brandAssets || {}).includes(previousFile)) {
+    try {
+      await removeBrandAsset(previousFile);
+    } catch (err) {
+      logger.warn('Could not remove a replaced brand image', { error: err.message });
+    }
+  }
+  await logAudit({
+    action: 'admin.brand_asset_uploaded',
+    targetType: 'brandAsset',
+    targetId: slot,
+    metadata: { mimeType: image.mimeType, bytes: req.file.size },
+    req,
+  });
+  res.status(201).json({
+    slot,
+    brandAssets: settings.brandAssets || {},
+    assetUrl: `/api/brand-assets/${slot}`,
+    message: 'Brand image uploaded and applied.',
+  });
+});
+
+router.delete('/brand-assets/:slot', async (req, res) => {
+  const slot = req.params.slot;
+  if (!BRAND_ASSET_SLOTS.has(slot)) return res.status(404).json({ error: 'Brand asset slot not found.' });
+
+  const before = await getSettings();
+  const previousFile = before.brandAssets?.[slot];
+  await getCollection('settings').updateOne(
+    { _id: 'site' },
+    { $unset: { [`brandAssets.${slot}`]: '' } },
+    { upsert: true }
+  );
+  const settings = await getSettings();
+  if (previousFile && !Object.values(settings.brandAssets || {}).includes(previousFile)) {
+    try {
+      await removeBrandAsset(previousFile);
+    } catch (err) {
+      logger.warn('Could not remove a cleared brand image', { error: err.message });
+    }
+  }
+  await logAudit({
+    action: 'admin.brand_asset_cleared',
+    targetType: 'brandAsset',
+    targetId: slot,
+    req,
+  });
+  res.json({
+    slot,
+    brandAssets: settings.brandAssets || {},
+    assetUrl: `/api/brand-assets/${slot}`,
+    message: slot === 'logo' || slot === 'banner' ? 'The default brand image is restored.' : 'The leadership photo was removed.',
+  });
+});
 
 router.get('/overview', async (_req, res) => {
   const applications = getCollection('applications');
@@ -270,6 +387,7 @@ router.put('/settings', async (req, res) => {
     };
   }
   await setSettings(settings);
+  await invalidateCacheByPattern(`${CACHE_PREFIX}public-config:*`);
   await logAudit({ action: 'admin.settings_updated', targetType: 'settings', targetId: 'site', req });
   res.json({ settings, message: 'Site settings saved and applied live.' });
 });
@@ -311,6 +429,7 @@ router.put('/roles/:id', async (req, res) => {
   }
 
   await roles.updateOne({ id: req.params.id }, { $set: role });
+  await invalidateCacheByPattern(`${CACHE_PREFIX}public-config:*`);
   await logAudit({
     action: 'admin.role_updated',
     targetType: 'role',

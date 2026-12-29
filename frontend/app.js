@@ -562,7 +562,7 @@
             </div>
 
             <div class="hero-glass-showcase">
-              <img src="assets/official-banner.jpg" alt="M-Square Devs Official Banner" />
+              <img src="/api/brand-assets/banner" alt="M-Square Devs Official Banner" />
             </div>
 
             <div class="hero-float-chip hero-float-chip-bottom">
@@ -831,7 +831,7 @@
     container.innerHTML = `
       <div class="hero-full">
         <div class="hero-inner">
-          <div class="hero-banner-frame"><img src="assets/official-banner.jpg" alt="M-Square Devs Official Banner" /></div>
+          <div class="hero-banner-frame"><img src="/api/brand-assets/banner" alt="M-Square Devs Official Banner" /></div>
           <div class="hero-info">
             <span class="hero-badge ${s.applicationsOpen ? '' : 'closed'}">${s.applicationsOpen ? '● Applications Open — 2026 Cohort' : '● Applications Currently Closed'}</span>
             <h1 class="hero-title">${esc(s.companyName)} ${esc(s.recruitmentTitle)}</h1>
@@ -1312,6 +1312,14 @@
   function renderAboutView() {
     const s = state.settings;
     const container = document.getElementById('view-about');
+    const renderLeadershipMessage = (message, highlights) => {
+      let rendered = esc(message || '');
+      highlights.forEach((phrase) => {
+        const safePhrase = esc(phrase);
+        rendered = rendered.replace(safePhrase, `<strong>${safePhrase}</strong>`);
+      });
+      return rendered;
+    };
     container.innerHTML = `
       <div class="about-hero">
         <div class="about-hero-inner">
@@ -1324,7 +1332,7 @@
               <a class="btn btn-secondary" style="background:rgba(255,255,255,0.08);border-color:rgba(255,255,255,0.22);color:#fff;" href="${safeHrefAttr(`mailto:${s.officialEmail}`, true)}">Official Contact: ${esc(s.officialEmail)}</a>
             </div>
           </div>
-          <div class="hero-banner-frame"><img src="assets/official-banner.jpg" alt="M-Square Devs Official Banner" /></div>
+          <div class="hero-banner-frame"><img src="/api/brand-assets/banner" alt="M-Square Devs Official Banner" /></div>
         </div>
       </div>
 
@@ -1337,22 +1345,41 @@
 
         <section class="leadership-section" aria-labelledby="leadership-title">
           <div class="leadership-heading">
+            <img class="leadership-section-logo" src="/api/brand-assets/logo" alt="M-Square Devs logo" />
             <span class="leadership-eyebrow">A note from our leadership</span>
             <h2 id="leadership-title">Building the next generation, together.</h2>
             <p>Our leadership team shares a commitment to practical learning, thoughtful collaboration, and meaningful growth.</p>
           </div>
           <div class="leadership-grid">
             <article class="leadership-card leadership-card-chair">
-              <div class="leadership-mark" aria-hidden="true">M²</div>
-              <div class="leadership-quote-mark" aria-hidden="true">“</div>
-              <blockquote>${esc(s.chairmanMessage || '')}</blockquote>
-              <div class="leadership-person"><span class="leadership-avatar" aria-hidden="true">C</span><div><strong>Company Chairman</strong><span>Founder &amp; CEO</span></div></div>
+              <div class="leadership-mark" aria-hidden="true">M2</div>
+              <div class="leadership-profile">
+                <div class="leadership-photo-frame">
+                  <img class="leadership-photo" data-leader-photo src="/api/brand-assets/chairman" alt="Portrait of Md Moshiur Rahaman Riat" hidden />
+                  <span class="leadership-avatar" data-leader-placeholder aria-hidden="true">MR</span>
+                </div>
+                <h3>Md Moshiur Rahaman Riat</h3>
+                <p>Chairman &amp; CEO, M-Square Devs</p>
+              </div>
+              <div class="leadership-message">
+                <div class="leadership-quote-mark" aria-hidden="true">“</div>
+                <blockquote>${renderLeadershipMessage(s.chairmanMessage, ['right opportunity', 'thoughtful collaboration'])}</blockquote>
+              </div>
             </article>
             <article class="leadership-card leadership-card-md">
-              <div class="leadership-mark" aria-hidden="true">M²</div>
-              <div class="leadership-quote-mark" aria-hidden="true">“</div>
-              <blockquote>${esc(s.managingDirectorMessage || '')}</blockquote>
-              <div class="leadership-person"><span class="leadership-avatar" aria-hidden="true">V</span><div><strong>Vice Chairman</strong><span>Co-Founder &amp; Managing Director</span></div></div>
+              <div class="leadership-mark" aria-hidden="true">M2</div>
+              <div class="leadership-profile">
+                <div class="leadership-photo-frame">
+                  <img class="leadership-photo" data-leader-photo src="/api/brand-assets/viceChairman" alt="Portrait of Nadia Ahmed Mithila" hidden />
+                  <span class="leadership-avatar" data-leader-placeholder aria-hidden="true">NM</span>
+                </div>
+                <h3>Nadia Ahmed Mithila</h3>
+                <p>Vice Chairman &amp; Managing Director (MD), M-Square Devs</p>
+              </div>
+              <div class="leadership-message">
+                <div class="leadership-quote-mark" aria-hidden="true">“</div>
+                <blockquote>${renderLeadershipMessage(s.managingDirectorMessage, ['clear communication', 'learn from feedback'])}</blockquote>
+              </div>
             </article>
           </div>
         </section>
@@ -1377,6 +1404,18 @@
             </article>`).join('')}
         </div>
       </div>`;
+
+    container.querySelectorAll('[data-leader-photo]').forEach((img) => {
+      const showPhoto = () => {
+        if (img.naturalWidth > 0) {
+          img.hidden = false;
+          img.nextElementSibling.hidden = true;
+        }
+      };
+      img.addEventListener('load', showPhoto, { once: true });
+      img.addEventListener('error', () => { img.hidden = true; }, { once: true });
+      if (img.complete) showPhoto();
+    });
 
     document.getElementById('about-apply-btn').addEventListener('click', () => navigate('apply'));
     container.querySelectorAll('[data-open-role]').forEach((card) => {
@@ -1510,7 +1549,7 @@
     container.innerHTML = `
       <div class="auth-split">
         <div class="auth-brand-pane">
-          <img src="assets/logo.jpg" alt="M-Square Devs Logo" />
+          <img src="/api/brand-assets/logo" alt="M-Square Devs Logo" />
           <h1 style="margin:0;font-size:clamp(1.7rem,2.6vw,2.3rem);line-height:1.2;">${esc(s.companyName)}<br /><span style="color:#22d3ee;">${esc(s.recruitmentTitle)}</span></h1>
           <p style="margin:0;color:#cbd5e1;font-size:0.96rem;max-width:460px;">${esc(s.tagline)}</p>
           <ul style="margin:8px 0 0;padding-left:18px;color:#cbd5e1;font-size:0.88rem;line-height:1.8;">
@@ -2080,7 +2119,29 @@
         });
       } else if (state.adminTab === 'settings') {
         const s = state.settings;
+        const brandAssetSlots = [
+          { id: 'logo', title: 'Company logo', description: 'JPEG or PNG, up to 5 MB.', alt: 'Company logo preview', placeholder: 'Logo' },
+          { id: 'banner', title: 'Official banner', description: 'Used on the Home, Apply, and About pages.', alt: 'Official banner preview', placeholder: 'Banner' },
+          { id: 'chairman', title: 'Chairman photo', description: 'Use the actual approved leadership portrait.', alt: 'Chairman photo preview', placeholder: 'MR' },
+          { id: 'viceChairman', title: 'Vice Chairman photo', description: 'Use the actual approved leadership portrait.', alt: 'Vice Chairman photo preview', placeholder: 'NM' },
+        ];
         body.innerHTML = `
+          <section class="card brand-assets-manager" aria-labelledby="brand-assets-title">
+            <div class="section-header"><h3 class="section-title" id="brand-assets-title">Brand Images</h3><p class="section-desc">Upload public-facing JPEG or PNG images. Replacements apply immediately. Maximum file size: 5 MB.</p></div>
+            <div class="brand-assets-grid">
+              ${brandAssetSlots.map((asset) => `
+                <article class="brand-asset-card">
+                  <div class="brand-asset-preview ${asset.id === 'banner' ? 'brand-asset-preview-banner' : ''}">
+                    <img data-brand-preview="${asset.id}" src="/api/brand-assets/${asset.id}" alt="${asset.alt}" ${asset.id === 'chairman' || asset.id === 'viceChairman' ? 'hidden' : ''} />
+                    ${(asset.id === 'chairman' || asset.id === 'viceChairman') ? `<span data-brand-placeholder="${asset.id}" aria-hidden="true">${asset.placeholder}</span>` : ''}
+                  </div>
+                  <div class="brand-asset-copy"><strong>${asset.title}</strong><small>${asset.description}</small></div>
+                  <input class="brand-asset-input" id="brand-upload-${asset.id}" data-brand-upload="${asset.id}" type="file" accept=".jpg,.jpeg,.png,image/jpeg,image/png" />
+                  <label class="brand-asset-upload-label" for="brand-upload-${asset.id}">Choose image</label>
+                  <button type="button" class="btn btn-secondary btn-sm" data-brand-clear="${asset.id}" ${s.brandAssets?.[asset.id] ? '' : 'disabled'}>${asset.id === 'logo' || asset.id === 'banner' ? 'Restore default' : 'Remove photo'}</button>
+                </article>`).join('')}
+            </div>
+          </section>
           <form class="card" id="admin-settings-form">
             <div class="section-body field-grid">
               <div class="field-group"><label class="field-label">Company Name</label><input class="input" name="companyName" value="${esc(s.companyName)}" /></div>
@@ -2109,6 +2170,56 @@
           payload.applicationsOpen = e.target.querySelector('[name="applicationsOpen"]').checked;
           try { const res = await api('/api/admin/settings', { method: 'PUT', body: payload }); state.settings = res.settings; syncShell(); showToast(res.message); }
           catch (err) { showToast(err.message); }
+        });
+        const updateBrandPreview = (slot) => {
+          const image = body.querySelector(`[data-brand-preview="${slot}"]`);
+          const placeholder = body.querySelector(`[data-brand-placeholder="${slot}"]`);
+          if (!image) return;
+          if (placeholder) {
+            image.hidden = true;
+            placeholder.hidden = false;
+          }
+          image.onload = () => {
+            image.hidden = false;
+            if (placeholder) placeholder.hidden = true;
+          };
+          image.onerror = () => {
+            image.hidden = true;
+            if (placeholder) placeholder.hidden = false;
+          };
+          image.src = `/api/brand-assets/${slot}?v=${Date.now()}`;
+        };
+        body.querySelectorAll('[data-brand-upload]').forEach((input) => {
+          input.addEventListener('change', async () => {
+            const file = input.files?.[0];
+            if (!file) return;
+            const formData = new FormData();
+            formData.append('image', file);
+            try {
+              const result = await api(`/api/admin/brand-assets/${encodeURIComponent(input.dataset.brandUpload)}`, { method: 'POST', body: formData });
+              state.settings.brandAssets = result.brandAssets;
+              body.querySelector(`[data-brand-clear="${input.dataset.brandUpload}"]`).disabled = false;
+              updateBrandPreview(input.dataset.brandUpload);
+              showToast(result.message);
+            } catch (err) {
+              showToast(err.message);
+            } finally {
+              input.value = '';
+            }
+          });
+        });
+        body.querySelectorAll('[data-brand-clear]').forEach((button) => {
+          button.addEventListener('click', async () => {
+            try {
+              const result = await api(`/api/admin/brand-assets/${encodeURIComponent(button.dataset.brandClear)}`, { method: 'DELETE' });
+              state.settings.brandAssets = result.brandAssets;
+              button.disabled = true;
+              updateBrandPreview(button.dataset.brandClear);
+              showToast(result.message);
+            } catch (err) {
+              showToast(err.message);
+            }
+          });
         });
       } else if (state.adminTab === 'email') {
         const [smtp, outboxRes] = await Promise.all([api('/api/admin/smtp'), api('/api/admin/outbox')]);
