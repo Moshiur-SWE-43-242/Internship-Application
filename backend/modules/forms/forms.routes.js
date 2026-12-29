@@ -1,9 +1,11 @@
 'use strict';
 
 const express = require('express');
+const crypto = require('crypto');
 const { getCollection, computeEffectiveRoleState } = require('../../lib/db');
 const { requireAdmin } = require('../../lib/auth');
 const { z, formFieldSchema } = require('../../lib/validators');
+const { CACHE_PREFIX, configuredTtl, invalidateCacheByPattern, remember } = require('../../lib/cache');
 const { logAudit } = require('../audit/audit.service');
 
 const router = express.Router();
@@ -21,17 +23,23 @@ router.get('/roles/:roleId', async (req, res) => {
   }
 
   const versionNum = role.activeFormVersion || 1;
-  const form = await getCollection('formVersions').findOne(
-    { roleId, version: versionNum },
-    { projection: { _id: 0 } }
-  );
-
-  res.json({
-    roleId,
-    version: form ? form.version : 1,
-    formId: form ? form.id : `${roleId}_v1`,
-    fields: form ? [...(form.fields || [])].sort((a, b) => (a.order || 0) - (b.order || 0)) : [],
-  });
+  const cacheKey = `${CACHE_PREFIX}public-form:${crypto.createHash('sha256').update(`${roleId}:${versionNum}`).digest('hex')}`;
+  const loadForm = async () => {
+    const form = await getCollection('formVersions').findOne(
+      { roleId, version: versionNum },
+      { projection: { _id: 0 } }
+    );
+    return {
+      roleId,
+      version: form ? form.version : 1,
+      formId: form ? form.id : `${roleId}_v1`,
+      fields: form ? [...(form.fields || [])].sort((a, b) => (a.order || 0) - (b.order || 0)) : [],
+    };
+  };
+  const response = req.user?.role === 'admin'
+    ? await loadForm()
+    : await remember(cacheKey, configuredTtl('CACHE_TTL_PUBLIC_FORM_SEC', 300), loadForm);
+  res.json(response);
 });
 
 /**
@@ -104,6 +112,10 @@ router.post('/admin/:roleId/publish', requireAdmin, async (req, res) => {
 
   await formVersions.insertOne(doc);
   await getCollection('roles').updateOne({ id: roleId }, { $set: { activeFormVersion: nextVersion } });
+  await Promise.all([
+    invalidateCacheByPattern(`${CACHE_PREFIX}public-form:*`),
+    invalidateCacheByPattern(`${CACHE_PREFIX}public-config:*`),
+  ]);
   await logAudit({
     action: 'form.version_published',
     targetType: 'formVersion',

@@ -9,6 +9,8 @@ const { pingDatabase, getCollection, getSettings, getSmtp, computeEffectiveRoleS
 const { attachUser, sanitizeUser, mfaRequiredForPrivileged } = require('./lib/auth');
 const { isSmtpConfigured } = require('./lib/mailer');
 const { isQueueEnabled } = require('./lib/queue');
+const { CACHE_PREFIX, configuredTtl, remember } = require('./lib/cache');
+const { BRAND_ASSET_SLOTS, getBrandAssetPath } = require('./lib/brandAssets');
 const { securityHeadersMiddleware } = require('./middleware/security');
 const { getOrIssueCsrfToken, csrfProtection } = require('./middleware/csrf');
 const { sanitizeRequestMiddleware } = require('./middleware/sanitize');
@@ -20,6 +22,29 @@ const applicationsRoutes = require('./modules/applications/applications.routes')
 const hrRoutes = require('./modules/hr/hr.routes');
 const adminRoutes = require('./modules/admin/admin.routes');
 const privacyRoutes = require('./modules/privacy/privacy.routes');
+const PUBLIC_DIR = path.join(__dirname, '..', 'frontend');
+const PUBLIC_SETTINGS_KEYS = [
+  'companyName', 'tagline', 'recruitmentTitle', 'officialEmail', 'supportEmail',
+  'location', 'recruitmentType', 'internshipType', 'internshipDuration',
+  'weeklyCommitment', 'targetApplicants', 'applicationsOpen', 'announcementBanner',
+  'unpaidNotice', 'aboutSummary', 'chairmanMessage', 'managingDirectorMessage',
+  'aboutMission', 'aboutVision',
+];
+
+async function loadPublicConfigData() {
+  const [settings, rawRoles] = await Promise.all([
+    getSettings(),
+    getCollection('roles').find({}, { projection: { _id: 0 } }).sort({ sortOrder: 1 }).toArray(),
+  ]);
+  const roles = rawRoles.filter((role) => {
+    const status = role.status || (role.open ? 'published' : 'closed');
+    return !['draft', 'archived'].includes(status);
+  });
+  const publicSettings = Object.fromEntries(
+    PUBLIC_SETTINGS_KEYS.filter((key) => settings[key] !== undefined).map((key) => [key, settings[key]])
+  );
+  return { settings: publicSettings, roles };
+}
 
 function createApp() {
   const app = express();
@@ -52,6 +77,31 @@ function createApp() {
     }
   });
 
+  app.get('/api/brand-assets/:slot', async (req, res, next) => {
+    const slot = req.params.slot;
+    if (!BRAND_ASSET_SLOTS.has(slot)) return res.status(404).json({ error: 'Brand asset not found.' });
+
+    const settings = await getSettings();
+    const uploadedPath = getBrandAssetPath(settings.brandAssets?.[slot]);
+    const fallbackPath = {
+      logo: path.join(PUBLIC_DIR, 'assets', 'logo.jpg'),
+      banner: path.join(PUBLIC_DIR, 'assets', 'official-banner.jpg'),
+    }[slot];
+    const filePath = uploadedPath || fallbackPath;
+    if (!filePath) return res.status(404).json({ error: 'Brand asset not found.' });
+
+    res.set({
+      'Cache-Control': 'no-store',
+      'X-Content-Type-Options': 'nosniff',
+      'Content-Disposition': 'inline',
+    });
+    res.sendFile(filePath, (err) => {
+      if (!err) return;
+      if (err.code === 'ENOENT' && !res.headersSent) return res.status(404).end();
+      next(err);
+    });
+  });
+
   // Attach authenticated user & HR role assignments
   app.use(attachUser);
 
@@ -64,35 +114,37 @@ function createApp() {
   // Public configuration & active recruitment roles (issues CSRF cookie too)
   app.get('/api/config', async (req, res) => {
     const csrfToken = getOrIssueCsrfToken(req, res);
-    const [settings, rawRoles, smtp] = await Promise.all([
-      getSettings(),
-      getCollection('roles').find({}, { projection: { _id: 0 } }).sort({ sortOrder: 1 }).toArray(),
+    const isAdmin = req.user?.role === 'admin';
+    const isHr = req.user?.role === 'hr';
+    const [configData, privilegedSettings, smtp] = await Promise.all([
+      isAdmin
+        ? (async () => {
+          const [settings, rawRoles] = await Promise.all([
+            getSettings(),
+            getCollection('roles').find({}, { projection: { _id: 0 } }).sort({ sortOrder: 1 }).toArray(),
+          ]);
+          return { settings, roles: rawRoles };
+        })()
+        : remember(
+          `${CACHE_PREFIX}public-config:v1`,
+          configuredTtl('CACHE_TTL_PUBLIC_CONFIG_SEC', 300),
+          loadPublicConfigData
+        ),
+      isHr ? getSettings() : Promise.resolve({}),
       getSmtp(),
     ]);
-
-    const roles = rawRoles
-      .map((r) => {
-        const { isOpen, effectiveStatus } = computeEffectiveRoleState(r);
-        return { ...r, open: isOpen, effectiveStatus };
-      })
-      .filter((r) => req.user?.role === 'admin' || !['draft', 'archived'].includes(r.effectiveStatus));
-
-    const publicSettingsKeys = [
-      'companyName', 'tagline', 'recruitmentTitle', 'officialEmail', 'supportEmail',
-      'location', 'recruitmentType', 'internshipType', 'internshipDuration',
-      'weeklyCommitment', 'targetApplicants', 'applicationsOpen', 'announcementBanner',
-      'unpaidNotice', 'aboutSummary', 'chairmanMessage', 'managingDirectorMessage',
-      'aboutMission', 'aboutVision',
-    ];
-    const clientSettings = req.user?.role === 'admin'
-      ? settings
-      : Object.fromEntries(publicSettingsKeys.filter((key) => settings[key] !== undefined).map((key) => [key, settings[key]]));
-    const privilegedPolicy = req.user && ['admin', 'hr'].includes(req.user.role)
-      ? mfaRequiredForPrivileged(settings)
+    const privilegedPolicy = isAdmin || isHr
+      ? mfaRequiredForPrivileged(isAdmin ? configData.settings : privilegedSettings)
       : false;
+    const roles = configData.roles
+      .map((role) => {
+        const { isOpen, effectiveStatus } = computeEffectiveRoleState(role);
+        return { ...role, open: isOpen, effectiveStatus };
+      })
+      .filter((role) => isAdmin || !['draft', 'archived'].includes(role.effectiveStatus));
 
     res.json({
-      settings: clientSettings,
+      settings: configData.settings,
       roles,
       emailConfigured: isSmtpConfigured(smtp),
       csrfToken,
@@ -117,7 +169,6 @@ function createApp() {
   app.use('/api/*', notFoundApiHandler);
 
   // Static Frontend (assets, styles, JS)
-  const PUBLIC_DIR = path.join(__dirname, '..', 'frontend');
   app.use(express.static(PUBLIC_DIR, {
     etag: true,
     maxAge: process.env.NODE_ENV === 'production' ? '1h' : 0,

@@ -4,6 +4,7 @@ const crypto = require('crypto');
 const express = require('express');
 const { getCollection, getSettings } = require('../../lib/db');
 const { requireHrOrAdmin, requireAdmin } = require('../../lib/auth');
+const { CACHE_PREFIX, configuredTtl, invalidateCacheByPattern, remember } = require('../../lib/cache');
 const { buildCsvRow } = require('../../lib/csv');
 const { deleteStoredFile } = require('../../lib/storage');
 const { buildNotificationEmail, sendMail } = require('../../lib/mailer');
@@ -70,12 +71,25 @@ router.get('/applications', async (req, res) => {
   }
 
   const appsCol = getCollection('applications');
-  const [roles, scopeTotal, filteredTotal, roleCounts, statusCounts, items] = await Promise.all([
+  const allowedScope = req.user.role === 'admin'
+    ? 'admin'
+    : [...(req.assignedRoleIds || [])].sort();
+  const aggregateCacheKey = `${CACHE_PREFIX}hr-aggregate:${crypto.createHash('sha256').update(JSON.stringify(allowedScope)).digest('hex')}`;
+  const [roles, aggregateCounts, filteredTotal, items] = await Promise.all([
     getCollection('roles').find({}, { projection: { _id: 0 } }).sort({ sortOrder: 1 }).toArray(),
-    appsCol.countDocuments(scope),
+    remember(
+      aggregateCacheKey,
+      configuredTtl('CACHE_TTL_HR_AGGREGATES_SEC', 30),
+      async () => {
+        const [scopeTotal, roleCounts, statusCounts] = await Promise.all([
+          appsCol.countDocuments(scope),
+          appsCol.aggregate([{ $match: scope }, { $group: { _id: '$positionId', count: { $sum: 1 } } }]).toArray(),
+          appsCol.aggregate([{ $match: scope }, { $group: { _id: '$status', count: { $sum: 1 } } }]).toArray(),
+        ]);
+        return { scopeTotal, roleCounts, statusCounts };
+      }
+    ),
     appsCol.countDocuments(filter),
-    appsCol.aggregate([{ $match: scope }, { $group: { _id: '$positionId', count: { $sum: 1 } } }]).toArray(),
-    appsCol.aggregate([{ $match: scope }, { $group: { _id: '$status', count: { $sum: 1 } } }]).toArray(),
     appsCol
       .find(filter, { projection: { storedFileName: 0, extraAttachments: 0, _id: 0 } })
       .sort({ submittedAt: -1 })
@@ -85,7 +99,7 @@ router.get('/applications', async (req, res) => {
   ]);
 
   const counts = {
-    total: scopeTotal,
+    total: aggregateCounts.scopeTotal,
     byRole: {},
     byStatus: { New: 0, Shortlisted: 0, Interview: 0, Selected: 0, Rejected: 0 },
   };
@@ -93,8 +107,8 @@ router.get('/applications', async (req, res) => {
     ? roles
     : roles.filter((r) => (req.assignedRoleIds || []).includes(r.id));
   visibleRoles.forEach((r) => (counts.byRole[r.id] = 0));
-  roleCounts.forEach(({ _id, count }) => { if (_id in counts.byRole) counts.byRole[_id] = count; });
-  statusCounts.forEach(({ _id, count }) => { if (_id) counts.byStatus[_id] = count; });
+  aggregateCounts.roleCounts.forEach(({ _id, count }) => { if (_id in counts.byRole) counts.byRole[_id] = count; });
+  aggregateCounts.statusCounts.forEach(({ _id, count }) => { if (_id) counts.byStatus[_id] = count; });
 
   res.json({
     counts,
@@ -167,6 +181,9 @@ router.patch('/applications/:refId', async (req, res) => {
   const updateOp = { $set: changes };
   if (Object.keys(pushOps).length) updateOp.$push = pushOps;
   await appsCol.updateOne({ refId: req.params.refId }, updateOp);
+  if (changes.status !== undefined) {
+    await invalidateCacheByPattern(`${CACHE_PREFIX}hr-aggregate:*`);
+  }
 
   await logAudit({
     action: 'hr.application_reviewed',
@@ -316,6 +333,7 @@ router.post('/applications/:refId/notify', async (req, res) => {
 router.delete('/applications/:refId', requireAdmin, async (req, res) => {
   const removed = await getCollection('applications').findOneAndDelete({ refId: req.params.refId });
   if (!removed) return res.status(404).json({ error: 'Application not found.' });
+  await invalidateCacheByPattern(`${CACHE_PREFIX}hr-aggregate:*`);
 
   if (removed.storedFileName) deleteStoredFile(removed.storedFileName);
   if (Array.isArray(removed.extraAttachments)) {

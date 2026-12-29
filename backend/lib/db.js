@@ -62,6 +62,7 @@ function defaultSeed() {
         'Empowering the next generation of builders, engineers, and designers in Bangladesh and beyond to create meaningful digital solutions with global standards.',
       confirmationMessage:
         'Thank you for applying to M-Square Devs Internship Recruitment 2026!\nYour application has been successfully submitted. Our recruitment team will review your information. Shortlisted candidates may be contacted for the next stage of the selection process.\n\nStay connected with M-Square Devs.\nInnovating Ideas. Building Solutions. Empowering Futures.',
+      brandAssets: {},
       mfaRequiredForPrivileged: process.env.MFA_REQUIRED_FOR_PRIVILEGED === 'true',
       emailTemplates: {
         statusUpdateSubject: 'Update on your M-Square Devs application ({{refId}})',

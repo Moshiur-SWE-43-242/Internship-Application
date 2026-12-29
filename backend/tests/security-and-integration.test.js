@@ -475,6 +475,13 @@ test('Security: public configuration exposes only approved settings and publishe
     assert.equal(admin.res.status, 200);
     assert.equal(admin.res.body.mfaRequiredForPrivileged, true);
     assert.ok(admin.res.body.user);
+    await setSettings({ mfaRequiredForPrivileged: false });
+    const cacheStats = await admin.agent.get('/api/admin/cache/stats');
+    assert.equal(cacheStats.status, 200);
+    assert.equal(cacheStats.headers['cache-control'], 'no-store');
+    assert.equal(typeof cacheStats.body.hits, 'number');
+    assert.equal((await request(app).get('/api/admin/cache/stats')).status, 401);
+    await setSettings({ mfaRequiredForPrivileged: true });
     const adminConfig = await admin.agent.get('/api/config');
     assert.equal(adminConfig.body.mfaRequiredForPrivileged, true);
     assert.ok(adminConfig.body.settings.emailTemplates);
@@ -484,6 +491,48 @@ test('Security: public configuration exposes only approved settings and publishe
     await getCollection('formVersions').deleteMany({ roleId });
     await setSettings({ mfaRequiredForPrivileged: false });
   }
+});
+
+test('Security: brand images are admin-managed, validated, public only by fixed slot, and reversible', async () => {
+  const defaultLogo = await request(app).get('/api/brand-assets/logo');
+  assert.equal(defaultLogo.status, 200);
+  assert.match(defaultLogo.headers['content-type'], /image\/jpeg/);
+  assert.equal(defaultLogo.headers['x-content-type-options'], 'nosniff');
+  assert.equal(defaultLogo.headers['cache-control'], 'no-store');
+
+  const logoBuffer = fs.readFileSync(path.join(__dirname, '..', '..', 'frontend', 'assets', 'logo.jpg'));
+  const unauthorized = await request(app)
+    .post('/api/admin/brand-assets/logo')
+    .attach('image', logoBuffer, { filename: 'logo.jpg', contentType: 'image/jpeg' });
+  assert.equal(unauthorized.status, 401);
+
+  const admin = await loginAs('superadmin@test.local', 'Super@Admin2026!Strong');
+  const invalidImage = await admin.agent
+    .post('/api/admin/brand-assets/logo')
+    .set('X-CSRF-Token', admin.csrfToken)
+    .attach('image', Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"></svg>'), { filename: 'logo.svg', contentType: 'image/svg+xml' });
+  assert.equal(invalidImage.status, 400);
+
+  const uploaded = await admin.agent
+    .post('/api/admin/brand-assets/logo')
+    .set('X-CSRF-Token', admin.csrfToken)
+    .attach('image', logoBuffer, { filename: 'replacement.jpg', contentType: 'image/jpeg' });
+  assert.equal(uploaded.status, 201);
+  assert.equal(uploaded.body.assetUrl, '/api/brand-assets/logo');
+
+  const publicLogo = await request(app).get(uploaded.body.assetUrl);
+  assert.equal(publicLogo.status, 200);
+  assert.deepEqual(publicLogo.body, logoBuffer);
+
+  assert.equal((await request(app).get('/api/brand-assets/other')).status, 404);
+  const cleared = await admin.agent
+    .delete('/api/admin/brand-assets/logo')
+    .set('X-CSRF-Token', admin.csrfToken);
+  assert.equal(cleared.status, 200);
+  assert.equal((await request(app).get('/api/brand-assets/logo')).status, 200);
+  assert.ok((await getCollection('auditLogs').find({
+    action: { $in: ['admin.brand_asset_uploaded', 'admin.brand_asset_cleared'] },
+  }).toArray()).length >= 2);
 });
 
 test('Security: privileged MFA policy requires enrollment and blocks disable', async () => {

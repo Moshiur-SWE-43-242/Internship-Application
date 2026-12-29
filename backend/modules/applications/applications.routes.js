@@ -13,6 +13,7 @@ const {
   computeEffectiveRoleState,
 } = require('../../lib/db');
 const { requireVerified, requireAuth } = require('../../lib/auth');
+const { CACHE_PREFIX, invalidateCacheByPattern } = require('../../lib/cache');
 const { isSmtpConfigured, buildApplicationReceivedEmail, sendMail } = require('../../lib/mailer');
 const {
   UPLOAD_DIR,
@@ -306,6 +307,7 @@ router.post('/', requireVerified, async (req, res, next) => {
         throw insertErr;
       }
 
+      await invalidateCacheByPattern(`${CACHE_PREFIX}hr-aggregate:*`);
       await logAudit({
         action: 'application.submitted',
         actor: req.user,
