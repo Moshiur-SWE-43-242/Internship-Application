@@ -100,6 +100,15 @@ router.post('/brand-assets/:slot', (req, res, next) => {
     metadata: { mimeType: image.mimeType, bytes: req.file.size },
     req,
   });
+  if (slot === 'chairman' || slot === 'viceChairman') {
+    await logAudit({
+      action: previousFile ? 'admin.about.image_replaced' : 'admin.about.image_uploaded',
+      targetType: 'leadership',
+      targetId: slot,
+      metadata: { mimeType: image.mimeType, bytes: req.file.size },
+      req,
+    });
+  }
   res.status(201).json({
     slot,
     brandAssets: settings.brandAssets || {},
@@ -111,6 +120,12 @@ router.post('/brand-assets/:slot', (req, res, next) => {
 router.delete('/brand-assets/:slot', async (req, res) => {
   const slot = req.params.slot;
   if (!BRAND_ASSET_SLOTS.has(slot)) return res.status(404).json({ error: 'Brand asset slot not found.' });
+  if (slot === 'chairman' || slot === 'viceChairman') {
+    const publishedLeader = await getCollection('aboutContent').findOne({ kind: 'leadership', slot, status: 'published' });
+    if (publishedLeader) {
+      return res.status(409).json({ error: 'Unpublish the leadership profile before removing its portrait.' });
+    }
+  }
 
   const before = await getSettings();
   const previousFile = before.brandAssets?.[slot];
@@ -133,6 +148,15 @@ router.delete('/brand-assets/:slot', async (req, res) => {
     targetId: slot,
     req,
   });
+  if ((slot === 'chairman' || slot === 'viceChairman') && previousFile) {
+    await logAudit({
+      action: 'admin.about.image_removed',
+      targetType: 'leadership',
+      targetId: slot,
+      metadata: {},
+      req,
+    });
+  }
   res.json({
     slot,
     brandAssets: settings.brandAssets || {},

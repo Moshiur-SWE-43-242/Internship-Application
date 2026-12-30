@@ -113,6 +113,7 @@
     hrFilters: { search: '', role: '', status: '', academicSystem: '', minScore: '', maxScore: '', page: 1 },
     // Admin Panel
     adminTab: 'overview',
+    aboutTab: 'leadership',
     selectedAdminRoleId: 'frontend',
     builderRoleId: 'frontend',
     builderDraftFields: null,
@@ -122,6 +123,7 @@
   };
 
   let lastFocusedBeforeModal = null;
+  let modalReturn = null;
   let cookiePreferencesOpener = null;
   let cookieConsent = null;
   const COOKIE_CONSENT_VERSION = 1;
@@ -406,11 +408,165 @@
   }
 
   function closeModal() {
+    if (modalReturn) {
+      const restore = modalReturn;
+      modalReturn = null;
+      restore();
+      return;
+    }
     document.getElementById('app-modal').classList.remove('open');
     if (lastFocusedBeforeModal && typeof lastFocusedBeforeModal.focus === 'function') {
       lastFocusedBeforeModal.focus();
       lastFocusedBeforeModal = null;
     }
+  }
+
+  function openImageCropEditor(file, { title, aspectRatio = 1, circular = false, onApply }) {
+    const image = new Image();
+    const imageUrl = URL.createObjectURL(file);
+    image.onload = () => {
+      const modal = document.getElementById('app-modal');
+      const modalBody = document.getElementById('app-modal-body');
+      const nested = modal.classList.contains('open');
+      let savedBody = null;
+      let savedTitle = '';
+      let savedSub = '';
+      let savedFocus = lastFocusedBeforeModal;
+      if (nested) {
+        savedBody = document.createDocumentFragment();
+        while (modalBody.firstChild) savedBody.appendChild(modalBody.firstChild);
+        savedTitle = document.getElementById('app-modal-title').textContent;
+        savedSub = document.getElementById('app-modal-sub').textContent;
+        modalReturn = () => {
+          modalBody.replaceChildren(savedBody);
+          document.getElementById('app-modal-title').textContent = savedTitle;
+          document.getElementById('app-modal-sub').textContent = savedSub;
+          lastFocusedBeforeModal = savedFocus;
+          modal.classList.add('open');
+          document.getElementById('app-modal-close')?.focus();
+        };
+      }
+      openModal(`Crop ${String(title || 'image').toLowerCase()}`, 'Drag to reposition. Use the slider to zoom.', `
+        <div class="brand-crop-editor">
+          <div class="brand-crop-stage ${circular ? 'brand-crop-stage-circle' : ''}" data-crop-stage style="aspect-ratio:${aspectRatio};">
+            <img data-crop-image alt="Image crop preview" draggable="false" />
+            <span class="brand-crop-guide" aria-hidden="true"></span>
+          </div>
+          <label class="brand-crop-zoom-label" for="brand-crop-zoom"><span>Zoom</span><output data-crop-zoom-value>100%</output></label>
+          <input id="brand-crop-zoom" class="brand-crop-zoom" data-crop-zoom type="range" min="1" max="3" step="0.01" value="1" />
+          <p class="brand-crop-help">The crop preview matches how this image appears on the site.</p>
+          <div class="brand-crop-actions">
+            <button type="button" class="btn btn-secondary btn-sm" data-crop-reset>Reset crop</button>
+            <div><button type="button" class="btn btn-secondary btn-sm" data-crop-cancel>Cancel</button><button type="button" class="btn btn-primary btn-sm" data-crop-save>Apply crop &amp; save</button></div>
+          </div>
+        </div>`);
+      const stage = document.querySelector('[data-crop-stage]');
+      const preview = document.querySelector('[data-crop-image]');
+      const zoomInput = document.querySelector('[data-crop-zoom]');
+      const zoomValue = document.querySelector('[data-crop-zoom-value]');
+      const saveButton = document.querySelector('[data-crop-save]');
+      const baseScale = () => Math.max(stage.clientWidth / image.naturalWidth, stage.clientHeight / image.naturalHeight);
+      let zoom = 1;
+      let offsetX = 0;
+      let offsetY = 0;
+      let drag = null;
+      const renderCrop = (center = false) => {
+        const stageWidth = stage.clientWidth;
+        const stageHeight = stage.clientHeight;
+        const scale = baseScale() * zoom;
+        const imageWidth = image.naturalWidth * scale;
+        const imageHeight = image.naturalHeight * scale;
+        if (center) {
+          offsetX = (stageWidth - imageWidth) / 2;
+          offsetY = (stageHeight - imageHeight) / 2;
+        }
+        offsetX = Math.min(0, Math.max(stageWidth - imageWidth, offsetX));
+        offsetY = Math.min(0, Math.max(stageHeight - imageHeight, offsetY));
+        preview.style.width = `${imageWidth}px`;
+        preview.style.height = `${imageHeight}px`;
+        preview.style.left = `${offsetX}px`;
+        preview.style.top = `${offsetY}px`;
+        zoomValue.value = `${Math.round(zoom * 100)}%`;
+        zoomValue.textContent = zoomValue.value;
+      };
+      preview.addEventListener('load', () => {
+        URL.revokeObjectURL(imageUrl);
+        renderCrop(true);
+      }, { once: true });
+      preview.src = imageUrl;
+      stage.addEventListener('pointerdown', (event) => {
+        if (event.button !== 0) return;
+        drag = { x: event.clientX, y: event.clientY, offsetX, offsetY };
+        stage.setPointerCapture(event.pointerId);
+        stage.classList.add('is-dragging');
+      });
+      stage.addEventListener('pointermove', (event) => {
+        if (!drag) return;
+        offsetX = drag.offsetX + event.clientX - drag.x;
+        offsetY = drag.offsetY + event.clientY - drag.y;
+        renderCrop();
+      });
+      const endDrag = () => {
+        drag = null;
+        stage.classList.remove('is-dragging');
+      };
+      stage.addEventListener('pointerup', endDrag);
+      stage.addEventListener('pointercancel', endDrag);
+      zoomInput.addEventListener('input', () => {
+        const centerX = stage.clientWidth / 2;
+        const centerY = stage.clientHeight / 2;
+        const oldScale = baseScale() * zoom;
+        const sourceX = (centerX - offsetX) / oldScale;
+        const sourceY = (centerY - offsetY) / oldScale;
+        zoom = Number(zoomInput.value);
+        const newScale = baseScale() * zoom;
+        offsetX = centerX - sourceX * newScale;
+        offsetY = centerY - sourceY * newScale;
+        renderCrop();
+      });
+      document.querySelector('[data-crop-reset]').addEventListener('click', () => {
+        zoom = 1;
+        zoomInput.value = '1';
+        renderCrop(true);
+      });
+      document.querySelector('[data-crop-cancel]').addEventListener('click', closeModal);
+      saveButton.addEventListener('click', async () => {
+        saveButton.disabled = true;
+        saveButton.textContent = 'Preparing image...';
+        try {
+          const scale = baseScale() * zoom;
+          const sourceX = -offsetX / scale;
+          const sourceY = -offsetY / scale;
+          const sourceWidth = stage.clientWidth / scale;
+          const sourceHeight = stage.clientHeight / scale;
+          const outputScale = Math.min(1600 / Math.max(sourceWidth, sourceHeight), 1);
+          const canvas = document.createElement('canvas');
+          canvas.width = Math.max(1, Math.round(sourceWidth * outputScale));
+          canvas.height = Math.max(1, Math.round(sourceHeight * outputScale));
+          const context = canvas.getContext('2d');
+          if (!context) throw new Error('Image editing is unavailable in this browser.');
+          context.drawImage(image, sourceX, sourceY, sourceWidth, sourceHeight, 0, 0, canvas.width, canvas.height);
+          const mimeType = file.type === 'image/png' ? 'image/png' : 'image/jpeg';
+          const blob = await new Promise((resolve, reject) => canvas.toBlob((result) => {
+            if (result) resolve(result);
+            else reject(new Error('The cropped image could not be created.'));
+          }, mimeType, 0.9));
+          if (blob.size > 5 * 1024 * 1024) throw new Error('The cropped image is over 5 MB. Zoom or crop tighter and try again.');
+          const extension = mimeType === 'image/png' ? 'png' : 'jpg';
+          await onApply(new File([blob], `cropped-image.${extension}`, { type: mimeType }));
+          closeModal();
+        } catch (err) {
+          showToast(err.message);
+          saveButton.disabled = false;
+          saveButton.textContent = 'Apply crop & save';
+        }
+      });
+    };
+    image.onerror = () => {
+      URL.revokeObjectURL(imageUrl);
+      showToast('This image could not be opened. Please choose a valid JPEG or PNG.');
+    };
+    image.src = imageUrl;
   }
 
   // ---------------------------------------------------------------------------
@@ -899,12 +1055,12 @@
       body = `
         <div class="field-grid">
           ${[
-            { id: 'fullName', type: 'text', label: 'Full Name', placeholder: 'e.g., Ayesha Rahman', required: true },
-            { id: 'email', type: 'email', label: 'Email Address', placeholder: 'name@example.com', required: true, readonly: Boolean(state.user?.verified) },
-            { id: 'phone', type: 'phone', label: 'Phone Number / WhatsApp', placeholder: '+880 1XXX-XXXXXX', required: true },
-            { id: 'location', type: 'text', label: 'Current Location', placeholder: 'City, Country', required: true },
-            { id: 'university', type: 'text', label: 'University / Institution', placeholder: 'Full name of institution', required: true },
-            { id: 'department', type: 'text', label: 'Department', placeholder: 'e.g., CSE, SWE, Graphic Design', required: true },
+            { id: 'fullName', type: 'text', label: 'Full Name', placeholder: 'Enter your full name', required: true },
+            { id: 'email', type: 'email', label: 'Email Address', placeholder: 'Enter your email address', required: true, readonly: Boolean(state.user?.verified) },
+            { id: 'phone', type: 'phone', label: 'Phone Number / WhatsApp', placeholder: 'Enter your WhatsApp number', required: true },
+            { id: 'location', type: 'text', label: 'Current Location', placeholder: 'Enter your current location', required: true },
+            { id: 'university', type: 'text', label: 'University / Institution', placeholder: 'Enter your university or institution', required: true },
+            { id: 'department', type: 'text', label: 'Department', placeholder: 'Enter your department', required: true },
           ].map(renderField).join('')}
 
           <div class="academic-box">
@@ -1309,7 +1465,7 @@
   // ---------------------------------------------------------------------------
   // VIEW 2: About Page (Preserves Branding, Leadership Messages & Role Specs)
   // ---------------------------------------------------------------------------
-  function renderAboutView() {
+  async function renderAboutView() {
     const s = state.settings;
     const container = document.getElementById('view-about');
     const renderLeadershipMessage = (message, highlights) => {
@@ -1343,46 +1499,7 @@
           <div class="mv-card"><h3>📬 Official Contact</h3><p>For partnerships, official recruitment inquiries, and university collaborations:</p><p style="margin-top:8px;"><a href="${safeHrefAttr(`mailto:${s.officialEmail}`, true)}" style="font-weight:800;font-size:0.95rem;">${esc(s.officialEmail)}</a></p><p style="margin-top:6px;font-size:0.78rem;color:#64748b;">Location: ${esc(s.location)}</p></div>
         </div>
 
-        <section class="leadership-section" aria-labelledby="leadership-title">
-          <div class="leadership-heading">
-            <img class="leadership-section-logo" src="/api/brand-assets/logo" alt="M-Square Devs logo" />
-            <span class="leadership-eyebrow">A note from our leadership</span>
-            <h2 id="leadership-title">Building the next generation, together.</h2>
-            <p>Our leadership team shares a commitment to practical learning, thoughtful collaboration, and meaningful growth.</p>
-          </div>
-          <div class="leadership-grid">
-            <article class="leadership-card leadership-card-chair">
-              <div class="leadership-mark" aria-hidden="true">M2</div>
-              <div class="leadership-profile">
-                <div class="leadership-photo-frame">
-                  <img class="leadership-photo" data-leader-photo src="/api/brand-assets/chairman" alt="Portrait of Md Moshiur Rahaman Riat" hidden />
-                  <span class="leadership-avatar" data-leader-placeholder aria-hidden="true">MR</span>
-                </div>
-                <h3>Md Moshiur Rahaman Riat</h3>
-                <p>Chairman &amp; CEO, M-Square Devs</p>
-              </div>
-              <div class="leadership-message">
-                <div class="leadership-quote-mark" aria-hidden="true">“</div>
-                <blockquote>${renderLeadershipMessage(s.chairmanMessage, ['right opportunity', 'thoughtful collaboration'])}</blockquote>
-              </div>
-            </article>
-            <article class="leadership-card leadership-card-md">
-              <div class="leadership-mark" aria-hidden="true">M2</div>
-              <div class="leadership-profile">
-                <div class="leadership-photo-frame">
-                  <img class="leadership-photo" data-leader-photo src="/api/brand-assets/viceChairman" alt="Portrait of Nadia Ahmed Mithila" hidden />
-                  <span class="leadership-avatar" data-leader-placeholder aria-hidden="true">NM</span>
-                </div>
-                <h3>Nadia Ahmed Mithila</h3>
-                <p>Vice Chairman &amp; Managing Director (MD), M-Square Devs</p>
-              </div>
-              <div class="leadership-message">
-                <div class="leadership-quote-mark" aria-hidden="true">“</div>
-                <blockquote>${renderLeadershipMessage(s.managingDirectorMessage, ['clear communication', 'learn from feedback'])}</blockquote>
-              </div>
-            </article>
-          </div>
-        </section>
+        <div id="published-about-content"></div>
 
         <div class="dash-header" style="margin-top:10px;">
           <div><h1>Internship Role Specifications</h1><p>Click any role card to inspect requirements, responsibilities, deadlines, and learning outcomes.</p></div>
@@ -1405,17 +1522,75 @@
         </div>
       </div>`;
 
-    container.querySelectorAll('[data-leader-photo]').forEach((img) => {
-      const showPhoto = () => {
-        if (img.naturalWidth > 0) {
+    const renderLeader = (leader) => {
+      const photoSlot = leader.slot === 'chairman' ? 'chairman' : 'viceChairman';
+      const initials = String(leader.name || '').split(/\s+/).filter(Boolean).slice(0, 2).map((part) => part[0]).join('').toUpperCase();
+      const highlights = photoSlot === 'chairman'
+        ? ['right opportunity', 'thoughtful collaboration']
+        : ['clear communication', 'learn from feedback'];
+      const message = renderLeadershipMessage(leader.message, highlights);
+      return `<article class="leadership-card ${photoSlot === 'chairman' ? 'leadership-card-chair' : 'leadership-card-md'}">
+        <img class="leadership-mark" src="/api/brand-assets/logo" alt="" aria-hidden="true" />
+        <div class="leadership-profile"><div class="leadership-photo-frame">
+          <img class="leadership-photo" src="/api/brand-assets/${photoSlot}" alt="Portrait of ${esc(leader.name)}" />
+          <span class="leadership-avatar" aria-hidden="true">${esc(initials)}</span>
+        </div><h3>${esc(leader.name)}</h3><p>${esc(leader.designation)}</p></div>
+        ${message ? `<div class="leadership-message"><div class="leadership-quote-mark" aria-hidden="true">“</div><blockquote>${message}</blockquote></div>` : ''}
+      </article>`;
+    };
+    const content = container.querySelector('#published-about-content');
+    api('/api/public/about').then((about) => {
+      if (!content.isConnected) return;
+      const sections = [];
+      if (about.leadership?.length) {
+        const leadershipOrder = { chairman: 0, viceChairman: 1 };
+        sections.push(`<section class="leadership-section" aria-labelledby="leadership-title">
+          <div class="leadership-heading"><img class="leadership-section-logo" src="/api/brand-assets/logo" alt="M-Square Devs logo" />
+            <span class="leadership-eyebrow">A note from our leadership</span><h2 id="leadership-title">Building the next generation, together.</h2>
+            <p>Our leadership team shares a commitment to practical learning, thoughtful collaboration, and meaningful growth.</p></div>
+          <div class="leadership-grid">${about.leadership.slice().sort((a, b) => leadershipOrder[a.slot] - leadershipOrder[b.slot]).map(renderLeader).join('')}</div>
+        </section>`);
+      }
+      if (about.departments?.length) {
+        sections.push(`<section class="about-content-section" aria-labelledby="about-departments-title"><header class="about-content-heading"><span class="leadership-eyebrow">Our people</span><h2 id="about-departments-title">Department Members</h2></header>
+          <div class="about-department-grid">${about.departments.map((department) => `<article class="about-department-card">
+            ${department.icon ? `<span class="about-department-icon" aria-hidden="true">${esc(department.icon)}</span>` : ''}
+            <h3>${esc(department.name)}</h3>${department.description ? `<p>${esc(department.description)}</p>` : ''}
+            ${department.members?.length ? `<div class="about-member-grid">${department.members.map((member) => `<article class="about-person-card">
+              ${member.imageUrl ? `<img src="${safeHrefAttr(member.imageUrl)}" alt="Portrait of ${esc(member.name)}" />` : ''}
+              <h4>${esc(member.name)}</h4><strong>${esc(member.designation)}</strong>${member.bio ? `<p>${esc(member.bio)}</p>` : ''}
+              ${member.skills?.length ? `<div class="tool-tags">${member.skills.map((skill) => `<span class="tool-tag">${esc(skill)}</span>`).join('')}</div>` : ''}
+              ${member.profileUrl ? `<a href="${safeHrefAttr(member.profileUrl)}" target="_blank" rel="noopener noreferrer">Profile</a>` : ''}
+            </article>`).join('')}</div>` : ''}
+          </article>`).join('')}</div></section>`);
+      }
+      if (about.reviews?.length) {
+        sections.push(`<section class="about-content-section" aria-labelledby="about-reviews-title"><header class="about-content-heading"><span class="leadership-eyebrow">Community feedback</span><h2 id="about-reviews-title">Customer Reviews</h2></header>
+          <div class="about-review-grid">${about.reviews.map((review) => `<article class="about-review-card">
+            ${review.rating ? `<div class="about-review-rating" aria-label="${review.rating} out of 5 stars">${'★'.repeat(review.rating)}${'☆'.repeat(5 - review.rating)}</div>` : ''}
+            <blockquote>${esc(review.text)}</blockquote><div class="about-review-person">
+              ${review.imageUrl ? `<img src="${safeHrefAttr(review.imageUrl)}" alt="" />` : ''}
+              <div><strong>${esc(review.name)}</strong>${review.designation || review.organization ? `<span>${esc([review.designation, review.organization].filter(Boolean).join(' · '))}</span>` : ''}</div>
+            </div></article>`).join('')}</div></section>`);
+      }
+      if (about.interviewBoard?.length) {
+        sections.push(`<section class="about-content-section" aria-labelledby="about-interview-title"><header class="about-content-heading"><span class="leadership-eyebrow">Recruitment team</span><h2 id="about-interview-title">Interview Board</h2></header>
+          <div class="about-member-grid about-interview-grid">${about.interviewBoard.map((member) => `<article class="about-person-card">
+            ${member.imageUrl ? `<img src="${safeHrefAttr(member.imageUrl)}" alt="Portrait of ${esc(member.name)}" />` : ''}
+            <h3>${esc(member.name)}</h3><strong>${esc(member.designation)}</strong>${member.department ? `<span>${esc(member.department)}</span>` : ''}
+            ${member.bio ? `<p>${esc(member.bio)}</p>` : ''}${member.experience ? `<p>${esc(member.experience)}</p>` : ''}
+            ${member.profileUrl ? `<a href="${safeHrefAttr(member.profileUrl)}" target="_blank" rel="noopener noreferrer">Profile</a>` : ''}
+          </article>`).join('')}</div></section>`);
+      }
+      content.innerHTML = sections.join('');
+      content.querySelectorAll('.leadership-photo').forEach((img) => {
+        img.addEventListener('error', () => { img.hidden = true; }, { once: true });
+        img.addEventListener('load', () => {
           img.hidden = false;
-          img.nextElementSibling.hidden = true;
-        }
-      };
-      img.addEventListener('load', showPhoto, { once: true });
-      img.addEventListener('error', () => { img.hidden = true; }, { once: true });
-      if (img.complete) showPhoto();
-    });
+          if (img.nextElementSibling) img.nextElementSibling.hidden = true;
+        }, { once: true });
+      });
+    }).catch((err) => showToast(`Could not load About content: ${err.message}`));
 
     document.getElementById('about-apply-btn').addEventListener('click', () => navigate('apply'));
     container.querySelectorAll('[data-open-role]').forEach((card) => {
@@ -1903,6 +2078,7 @@
       ['users', 'Users & HR Access'],
       ['roles', 'Roles & Deadlines'],
       ['builder', 'Dynamic Form Builder'],
+      ['about', 'About Section'],
       ['settings', 'Site Settings'],
       ['email', 'Email / SMTP'],
       ['sessions', 'Sessions'],
@@ -2117,6 +2293,276 @@
             renderAdminView();
           } catch (err) { showToast(err.message); }
         });
+      } else if (state.adminTab === 'about') {
+        const about = await api('/api/admin/about');
+        const aboutTabs = [['leadership', 'Leadership'], ['departments', 'Departments'], ['reviews', 'Customer Reviews'], ['interview-board', 'Interview Board']];
+        const badgeFor = (status) => `<span class="badge ${status === 'published' ? 'badge-open' : status === 'archived' ? 'badge-closed' : 'badge-amber'}">${esc(status || 'draft')}</span>`;
+        const setAboutStatus = async (url, status, record = {}) => {
+          await api(url, { method: 'PUT', body: { ...record, status } });
+          showToast(status === 'published' ? 'Content published.' : status === 'archived' ? 'Content archived.' : 'Content unpublished.');
+          renderAdminView();
+        };
+        const escapeValue = (value) => esc(value ?? '');
+        const showAboutPreview = (kind, record, department = null) => {
+          if (kind === 'leadership') {
+            openModal('Leadership profile preview', record.designation, `<article class="about-person-card about-preview-card">
+              <img src="/api/admin/about/leadership/${encodeURIComponent(record.slot)}/image" alt="Portrait of ${esc(record.name)}" />
+              <h3>${esc(record.name)}</h3><strong>${esc(record.designation)}</strong>${record.message ? `<blockquote>${esc(record.message)}</blockquote>` : ''}
+            </article>`);
+            document.querySelector('.about-preview-card img')?.addEventListener('error', (event) => { event.currentTarget.hidden = true; }, { once: true });
+            return;
+          }
+          if (kind === 'department') {
+            openModal('Department preview', 'Admin-only preview · not publicly published', `<article class="about-department-card about-preview-card">
+              ${record.icon ? `<span class="about-department-icon">${esc(record.icon)}</span>` : ''}<h3>${esc(record.name || 'Department name')}</h3>
+              ${record.description ? `<p>${esc(record.description)}</p>` : ''}
+              <div class="about-member-grid">${(record.members || []).filter((member) => member.status !== 'archived').map((member) => `<article class="about-person-card">
+                ${member.image ? `<img src="/api/admin/about/images/${encodeURIComponent(member.image)}" alt="" />` : ''}<h4>${esc(member.name)}</h4><strong>${esc(member.designation)}</strong>
+                ${member.bio ? `<p>${esc(member.bio)}</p>` : ''}</article>`).join('')}</div></article>`);
+            return;
+          }
+          if (kind === 'review') {
+            openModal('Customer review preview', 'Admin-only preview · not publicly published', `<article class="about-review-card about-preview-card">
+              ${record.rating ? `<div class="about-review-rating">${'★'.repeat(record.rating)}${'☆'.repeat(5 - record.rating)}</div>` : ''}
+              <blockquote>${esc(record.text)}</blockquote><div class="about-review-person">${record.image ? `<img src="/api/admin/about/images/${encodeURIComponent(record.image)}" alt="" />` : ''}
+              <div><strong>${esc(record.name)}</strong><span>${esc([record.designation, record.organization].filter(Boolean).join(' · '))}</span></div></div></article>`);
+            return;
+          }
+          openModal(kind === 'member' ? 'Department member preview' : 'Interview board preview', 'Admin-only preview · not publicly published', `<article class="about-person-card about-preview-card">
+            ${record.image ? `<img src="/api/admin/about/images/${encodeURIComponent(record.image)}" alt="" />` : ''}<h3>${esc(record.name)}</h3><strong>${esc(record.designation)}</strong>
+            ${department?.name ? `<span>${esc(department.name)}</span>` : ''}${record.department ? `<span>${esc(record.department)}</span>` : ''}
+            ${record.bio ? `<p>${esc(record.bio)}</p>` : ''}${record.experience ? `<p>${esc(record.experience)}</p>` : ''}
+            ${record.skills?.length ? `<div class="tool-tags">${record.skills.map((skill) => `<span class="tool-tag">${esc(skill)}</span>`).join('')}</div>` : ''}</article>`);
+        };
+        const recordFormHtml = (kind, record = {}, slot = '') => {
+          const isMember = kind === 'member';
+          const isReview = kind === 'review';
+          const isInterview = kind === 'interview';
+          const title = isMember ? 'Department member' : isReview ? 'Customer review' : 'Interview board member';
+          return `<form class="about-record-form" data-about-record-form="${kind}" data-about-slot="${escapeValue(slot)}" data-about-id="${escapeValue(record.id)}">
+            <div class="field-grid">
+              <div class="field-group"><label class="field-label">Full name</label><input class="input" name="name" maxlength="160" required value="${escapeValue(record.name)}" /></div>
+              <div class="field-group"><label class="field-label">Designation</label><input class="input" name="designation" maxlength="160" required value="${escapeValue(record.designation)}" /></div>
+              ${isReview ? `<div class="field-group"><label class="field-label">Organization</label><input class="input" name="organization" maxlength="180" value="${escapeValue(record.organization)}" /></div>
+                <div class="field-group"><label class="field-label">Rating</label><select class="select" name="rating"><option value="">No rating</option>${[1, 2, 3, 4, 5].map((rating) => `<option value="${rating}" ${Number(record.rating) === rating ? 'selected' : ''}>${rating} / 5</option>`).join('')}</select></div>
+                <div class="field-group field-full"><label class="field-label">Review</label><textarea class="textarea" name="text" maxlength="2500" required>${escapeValue(record.text)}</textarea></div>` : ''}
+              ${isInterview ? `<div class="field-group"><label class="field-label">Department / specialization</label><input class="input" name="department" maxlength="160" value="${escapeValue(record.department)}" /></div>
+                <div class="field-group"><label class="field-label">Professional experience</label><input class="input" name="experience" maxlength="500" value="${escapeValue(record.experience)}" /></div>` : ''}
+              ${!isReview ? `<div class="field-group field-full"><label class="field-label">${isMember ? 'Short biography' : 'Professional biography'}</label><textarea class="textarea" name="bio" maxlength="1600">${escapeValue(record.bio)}</textarea></div>` : ''}
+              ${isMember ? `<div class="field-group field-full"><label class="field-label">Skills / expertise (comma separated)</label><input class="input" name="skills" maxlength="800" value="${escapeValue((record.skills || []).join(', '))}" /></div>` : ''}
+              ${!isReview ? `<div class="field-group field-full"><label class="field-label">Profile URL</label><input class="input" name="profileUrl" type="url" maxlength="500" value="${escapeValue(record.profileUrl)}" /></div>` : ''}
+              <div class="field-group"><label class="field-label">Display order</label><input class="input" name="displayOrder" type="number" min="0" max="500" value="${Number.isInteger(record.displayOrder) ? record.displayOrder : 0}" /></div>
+              <div class="field-group"><label class="field-label">Publication status</label><select class="select" name="status">${['draft', 'unpublished', 'published', 'archived'].map((status) => `<option value="${status}" ${(record.status || 'draft') === status ? 'selected' : ''}>${status}</option>`).join('')}</select></div>
+              <div class="field-group field-full"><label class="field-label">Photo (optional)</label><input class="input" type="file" accept=".jpg,.jpeg,.png,image/jpeg,image/png" data-about-image-file />
+                ${record.image ? `<small class="field-help">Current image: ${escapeValue(record.image)}</small>` : '<small class="field-help">Choose a file to crop it before saving. Existing photo is kept if left blank.</small>'}
+                ${record.image ? '<div class="about-image-actions"><button type="button" class="btn btn-secondary btn-sm" data-about-recrop>Recrop saved image</button><label><input type="checkbox" name="removeImage" /> Remove photo</label></div>' : ''}
+                <img data-about-image-preview alt="Cropped profile preview" ${record.image ? `src="/api/admin/about/images/${encodeURIComponent(record.image)}"` : 'hidden'} />
+                <input type="hidden" name="image" value="${escapeValue(record.image)}" /></div>
+            </div>
+            <div class="section-footer"><span></span><button type="submit" class="btn btn-primary">${record.id ? 'Save changes' : `Add ${title.toLowerCase()}`}</button></div>
+          </form>`;
+        };
+        const openContentEditor = (kind, record = {}, slot = '') => {
+          const heading = kind === 'member' ? 'Department member' : kind === 'review' ? 'Customer review' : 'Interview board member';
+          openModal(`${record.id ? 'Edit' : 'Add'} ${heading}`, 'Only explicitly published content is visible publicly.', recordFormHtml(kind, record, slot));
+          const form = document.querySelector('[data-about-record-form]');
+          const imageInput = form.querySelector('[data-about-image-file]');
+          let pendingImageFile = null;
+          const previewCroppedFile = (croppedFile) => {
+            pendingImageFile = croppedFile;
+            const preview = form.querySelector('[data-about-image-preview]');
+            const previewUrl = URL.createObjectURL(croppedFile);
+            preview.addEventListener('load', () => URL.revokeObjectURL(previewUrl), { once: true });
+            preview.src = previewUrl;
+            preview.hidden = false;
+          };
+          imageInput.addEventListener('change', () => {
+            const file = imageInput.files?.[0];
+            if (!file) return;
+            imageInput.value = '';
+            if (!['image/jpeg', 'image/png'].includes(file.type)) {
+              showToast('Choose a JPEG or PNG image.');
+              return;
+            }
+            openImageCropEditor(file, {
+              title: `${heading} photo`,
+              aspectRatio: 1,
+              circular: true,
+              onApply: previewCroppedFile,
+            });
+          });
+          form.querySelector('[data-about-recrop]')?.addEventListener('click', async () => {
+            try {
+              const response = await fetch(`/api/admin/about/images/${encodeURIComponent(record.image)}`, { credentials: 'same-origin' });
+              if (!response.ok) throw new Error('The saved image could not be loaded for cropping.');
+              const blob = await response.blob();
+              const file = new File([blob], `saved-image.${blob.type === 'image/png' ? 'png' : 'jpg'}`, { type: blob.type });
+              openImageCropEditor(file, { title: `${heading} photo`, aspectRatio: 1, circular: true, onApply: previewCroppedFile });
+            } catch (err) { showToast(err.message); }
+          });
+          form.addEventListener('submit', async (event) => {
+            event.preventDefault();
+            const formData = new FormData(form);
+            const payload = Object.fromEntries(formData.entries());
+            payload.displayOrder = Number(payload.displayOrder || 0);
+            if (payload.removeImage) payload.image = '';
+            delete payload.removeImage;
+            if (kind === 'review') payload.rating = payload.rating ? Number(payload.rating) : null;
+            if (kind === 'member') payload.skills = String(payload.skills || '').split(',').map((skill) => skill.trim()).filter(Boolean);
+            try {
+              if (pendingImageFile) {
+                const imageForm = new FormData();
+                imageForm.append('image', pendingImageFile);
+                const uploaded = await api('/api/admin/about/images', { method: 'POST', body: imageForm });
+                payload.image = uploaded.image;
+              }
+              let url;
+              let method;
+              if (kind === 'member') {
+                url = `/api/admin/about/departments/${encodeURIComponent(slot)}/members${record.id ? `/${encodeURIComponent(record.id)}` : ''}`;
+                method = record.id ? 'PUT' : 'POST';
+              } else {
+                const base = kind === 'review' ? 'reviews' : 'interview-board';
+                url = `/api/admin/about/${base}${record.id ? `/${encodeURIComponent(record.id)}` : ''}`;
+                method = record.id ? 'PUT' : 'POST';
+              }
+              await api(url, { method, body: payload });
+              closeModal();
+              showToast(record.id ? 'Content updated.' : 'Content added.');
+              renderAdminView();
+            } catch (err) { showToast(err.message); }
+          });
+        };
+
+        const allAboutRecords = [
+          ...(about.leadership || []),
+          ...(about.departments || []),
+          ...(about.departments || []).flatMap((department) => department.members || []),
+          ...(about.reviews || []),
+          ...(about.interviewBoard || []),
+        ];
+        const summary = [
+          ['Departments', about.departments?.length || 0],
+          ['Department members', (about.departments || []).reduce((total, department) => total + (department.members?.length || 0), 0)],
+          ['Customer reviews', about.reviews?.length || 0],
+          ['Interview board', about.interviewBoard?.length || 0],
+          ['Published content', allAboutRecords.filter((record) => record.status === 'published').length],
+          ['Draft / unpublished', allAboutRecords.filter((record) => ['draft', 'unpublished'].includes(record.status)).length],
+        ];
+        body.innerHTML = `
+          <div class="about-cms-summary">${summary.map(([label, count]) => `<article class="kpi-card"><span class="kpi-label">${esc(label)}</span><div class="kpi-value">${count}</div></article>`).join('')}</div>
+          <div class="callout callout-info">Draft and unpublished records remain private. Public About content is shown only after an administrator publishes it.</div>
+          <nav class="about-cms-tabs" aria-label="About content management">${aboutTabs.map(([id, label]) => `<button type="button" class="btn ${state.aboutTab === id ? 'btn-primary' : 'btn-secondary'} btn-sm" data-about-tab="${id}">${label}</button>`).join('')}</nav>
+          <div class="about-cms-content" data-about-cms-content></div>`;
+        body.querySelectorAll('[data-about-tab]').forEach((button) => button.addEventListener('click', () => {
+          state.aboutTab = button.dataset.aboutTab;
+          renderAdminView();
+        }));
+        const content = body.querySelector('[data-about-cms-content]');
+        if (state.aboutTab === 'leadership') {
+          content.innerHTML = `<div class="callout callout-info">Leadership names and designations are fixed to the approved profiles. Manage the portrait crop and message in Site Settings; publish each profile here when ready.</div>
+            <div class="about-cms-list">${(about.leadership || []).map((leader) => `<article class="about-cms-item">
+              <div><h3>${esc(leader.name)}</h3><p>${esc(leader.designation)}</p><span>${badgeFor(leader.status)}</span>
+                ${leader.photoConfigured ? '<small class="field-help">Approved portrait ready</small>' : '<small class="field-help">Upload an approved portrait in Site Settings before publishing.</small>'}</div>
+              <div class="about-cms-actions"><button type="button" class="btn btn-secondary btn-sm" data-preview-leader="${esc(leader.slot)}">Preview</button>
+                <button type="button" class="btn ${leader.status === 'published' ? 'btn-secondary' : 'btn-primary'} btn-sm" data-leadership-status="${esc(leader.slot)}" data-status="${leader.status === 'published' ? 'unpublished' : 'published'}" ${leader.status !== 'published' && !leader.photoConfigured ? 'disabled' : ''}>${leader.status === 'published' ? 'Unpublish' : 'Publish profile'}</button></div>
+            </article>`).join('')}</div>`;
+          content.querySelectorAll('[data-preview-leader]').forEach((button) => {
+            const leader = about.leadership.find((entry) => entry.slot === button.dataset.previewLeader);
+            button.addEventListener('click', () => { if (leader) showAboutPreview('leadership', leader); });
+          });
+          content.querySelectorAll('[data-leadership-status]').forEach((button) => button.addEventListener('click', async () => {
+            try { await setAboutStatus(`/api/admin/about/leadership/${encodeURIComponent(button.dataset.leadershipStatus)}`, button.dataset.status); }
+            catch (err) { showToast(err.message); }
+          }));
+        } else if (state.aboutTab === 'departments') {
+          content.innerHTML = `<div class="about-department-admin-grid">${(about.departments || []).map((department) => `<article class="about-department-admin-card">
+            <header><div><span class="field-help">Department group ${department.slot} of 4</span><h3>${department.name ? esc(department.name) : 'Unconfigured department'}</h3></div>${badgeFor(department.status)}</header>
+            <form data-department-form="${department.slot}" class="field-grid">
+              <div class="field-group"><label class="field-label">Department name</label><input class="input" name="name" maxlength="160" value="${escapeValue(department.name)}" /></div>
+              <div class="field-group"><label class="field-label">Icon or short label (optional)</label><input class="input" name="icon" maxlength="40" value="${escapeValue(department.icon)}" /></div>
+              <div class="field-group field-full"><label class="field-label">Description</label><textarea class="textarea" name="description" maxlength="1000">${escapeValue(department.description)}</textarea></div>
+              <div class="field-group"><label class="field-label">Display order</label><input class="input" name="displayOrder" type="number" min="0" max="500" value="${Number.isInteger(department.displayOrder) ? department.displayOrder : department.slot}" /></div>
+              <div class="field-group"><label class="field-label">Status</label><select class="select" name="status">${['draft', 'unpublished', 'published', 'archived'].map((status) => `<option value="${status}" ${(department.status || 'draft') === status ? 'selected' : ''}>${status}</option>`).join('')}</select></div>
+              <div class="field-group field-full"><button type="submit" class="btn btn-primary btn-sm">Save department</button></div>
+            </form>
+            <div class="about-member-admin-list"><div class="about-cms-section-header"><h4>Members</h4><div><button type="button" class="btn btn-secondary btn-sm" data-preview-department="${department.slot}">Preview department</button> <button type="button" class="btn btn-secondary btn-sm" data-add-member="${department.slot}">Add member</button></div></div>
+              ${(department.members || []).map((member) => `<div class="about-cms-row"><div><strong>${esc(member.name)}</strong><small>${esc(member.designation)} ${badgeFor(member.status)}</small></div>
+                <div><button type="button" class="btn btn-secondary btn-sm" data-preview-member="${department.slot}" data-record="${esc(member.id)}">Preview</button>
+                <button type="button" class="btn btn-secondary btn-sm" data-edit-member="${department.slot}" data-record="${esc(member.id)}">Edit</button>
+                <button type="button" class="btn btn-danger btn-sm" data-delete-member="${department.slot}" data-record="${esc(member.id)}">Delete</button></div></div>`).join('') || '<p class="field-help">No member profiles configured.</p>'}
+            </div></article>`).join('')}</div>`;
+          content.querySelectorAll('[data-preview-department]').forEach((button) => button.addEventListener('click', () => {
+            const department = about.departments.find((entry) => String(entry.slot) === button.dataset.previewDepartment);
+            if (department) showAboutPreview('department', department);
+          }));
+          content.querySelectorAll('[data-preview-member]').forEach((button) => button.addEventListener('click', () => {
+            const department = about.departments.find((entry) => String(entry.slot) === button.dataset.previewMember);
+            const member = department?.members.find((entry) => entry.id === button.dataset.record);
+            if (member) showAboutPreview('member', member, department);
+          }));
+          content.querySelectorAll('[data-department-form]').forEach((form) => form.addEventListener('submit', async (event) => {
+            event.preventDefault();
+            const values = Object.fromEntries(new FormData(form).entries());
+            values.displayOrder = Number(values.displayOrder || 0);
+            try {
+              await api(`/api/admin/about/departments/${form.dataset.departmentForm}`, { method: 'PUT', body: values });
+              showToast('Department saved.');
+              renderAdminView();
+            } catch (err) { showToast(err.message); }
+          }));
+          content.querySelectorAll('[data-add-member]').forEach((button) => button.addEventListener('click', () => openContentEditor('member', {}, button.dataset.addMember)));
+          content.querySelectorAll('[data-edit-member]').forEach((button) => button.addEventListener('click', () => {
+            const department = about.departments.find((entry) => String(entry.slot) === button.dataset.editMember);
+            const member = department?.members.find((entry) => entry.id === button.dataset.record);
+            if (member) openContentEditor('member', member, button.dataset.editMember);
+          }));
+          content.querySelectorAll('[data-delete-member]').forEach((button) => button.addEventListener('click', async () => {
+            if (!window.confirm('Delete this department member?')) return;
+            try {
+              await api(`/api/admin/about/departments/${button.dataset.deleteMember}/members/${encodeURIComponent(button.dataset.record)}`, { method: 'DELETE' });
+              showToast('Member deleted.');
+              renderAdminView();
+            } catch (err) { showToast(err.message); }
+          }));
+        } else {
+          const isReview = state.aboutTab === 'reviews';
+          const records = isReview ? about.reviews || [] : about.interviewBoard || [];
+          const kind = isReview ? 'review' : 'interview';
+          content.innerHTML = `<div class="about-cms-section-header"><div><h3>${isReview ? 'Customer Reviews' : 'Interview Board'}</h3><p class="section-desc">${isReview ? 'Manage real customer feedback; no sample testimonials are shown.' : 'Manage interview board profiles and publish only approved members.'}</p></div>
+            <button type="button" class="btn btn-primary btn-sm" data-add-record>Add ${isReview ? 'review' : 'member'}</button></div>
+            <div class="about-cms-list">${records.map((record) => `<article class="about-cms-item">
+              <div><h3>${esc(record.name)}</h3><p>${esc(record.designation)}${isReview && record.organization ? ` · ${esc(record.organization)}` : ''}${!isReview && record.department ? ` · ${esc(record.department)}` : ''}</p>
+                ${isReview ? `<p>${esc(record.text)}</p>` : record.bio ? `<p>${esc(record.bio)}</p>` : ''}${badgeFor(record.status)}</div>
+              <div class="about-cms-actions"><button type="button" class="btn btn-secondary btn-sm" data-preview-record="${esc(record.id)}">Preview</button>
+                <button type="button" class="btn btn-secondary btn-sm" data-edit-record="${esc(record.id)}">Edit</button>
+                <button type="button" class="btn ${record.status === 'published' ? 'btn-secondary' : 'btn-primary'} btn-sm" data-toggle-record="${esc(record.id)}" data-status="${record.status === 'published' ? 'unpublished' : 'published'}">${record.status === 'published' ? 'Unpublish' : 'Publish'}</button>
+                <button type="button" class="btn btn-danger btn-sm" data-delete-record="${esc(record.id)}">Delete</button></div>
+            </article>`).join('') || `<div class="empty-state">No ${isReview ? 'reviews' : 'interview board members'} have been added.</div>`}</div>`;
+          content.querySelector('[data-add-record]').addEventListener('click', () => openContentEditor(kind));
+          content.querySelectorAll('[data-edit-record]').forEach((button) => button.addEventListener('click', () => {
+            const record = records.find((entry) => entry.id === button.dataset.editRecord);
+            if (record) openContentEditor(kind, record);
+          }));
+          content.querySelectorAll('[data-preview-record]').forEach((button) => button.addEventListener('click', () => {
+            const record = records.find((entry) => entry.id === button.dataset.previewRecord);
+            if (record) showAboutPreview(kind, record);
+          }));
+          content.querySelectorAll('[data-toggle-record]').forEach((button) => button.addEventListener('click', async () => {
+            const record = records.find((entry) => entry.id === button.dataset.toggleRecord);
+            if (!record) return;
+            try { await setAboutStatus(`/api/admin/about/${isReview ? 'reviews' : 'interview-board'}/${encodeURIComponent(record.id)}`, button.dataset.status, record); }
+            catch (err) { showToast(err.message); }
+          }));
+          content.querySelectorAll('[data-delete-record]').forEach((button) => button.addEventListener('click', async () => {
+            if (!window.confirm(`Delete this ${isReview ? 'review' : 'interview board profile'}?`)) return;
+            try {
+              await api(`/api/admin/about/${isReview ? 'reviews' : 'interview-board'}/${encodeURIComponent(button.dataset.deleteRecord)}`, { method: 'DELETE' });
+              showToast('Content deleted.');
+              renderAdminView();
+            } catch (err) { showToast(err.message); }
+          }));
+        }
       } else if (state.adminTab === 'settings') {
         const s = state.settings;
         const brandAssetSlots = [
@@ -2127,12 +2573,12 @@
         ];
         body.innerHTML = `
           <section class="card brand-assets-manager" aria-labelledby="brand-assets-title">
-            <div class="section-header"><h3 class="section-title" id="brand-assets-title">Brand Images</h3><p class="section-desc">Upload public-facing JPEG or PNG images. Replacements apply immediately. Maximum file size: 5 MB.</p></div>
+            <div class="section-header"><h3 class="section-title" id="brand-assets-title">Brand Images</h3><p class="section-desc">Choose a JPEG or PNG, then drag to reposition and zoom to crop before applying. Replacements apply immediately. Maximum file size: 5 MB.</p></div>
             <div class="brand-assets-grid">
               ${brandAssetSlots.map((asset) => `
                 <article class="brand-asset-card">
                   <div class="brand-asset-preview ${asset.id === 'banner' ? 'brand-asset-preview-banner' : ''}">
-                    <img data-brand-preview="${asset.id}" src="/api/brand-assets/${asset.id}" alt="${asset.alt}" ${asset.id === 'chairman' || asset.id === 'viceChairman' ? 'hidden' : ''} />
+                    <img data-brand-preview="${asset.id}" src="${asset.id === 'chairman' || asset.id === 'viceChairman' ? `/api/admin/about/leadership/${asset.id}/image` : `/api/brand-assets/${asset.id}`}" alt="${asset.alt}" ${asset.id === 'chairman' || asset.id === 'viceChairman' ? 'hidden' : ''} />
                     ${(asset.id === 'chairman' || asset.id === 'viceChairman') ? `<span data-brand-placeholder="${asset.id}" aria-hidden="true">${asset.placeholder}</span>` : ''}
                   </div>
                   <div class="brand-asset-copy"><strong>${asset.title}</strong><small>${asset.description}</small></div>
@@ -2187,25 +2633,39 @@
             image.hidden = true;
             if (placeholder) placeholder.hidden = false;
           };
-          image.src = `/api/brand-assets/${slot}?v=${Date.now()}`;
+          image.src = slot === 'chairman' || slot === 'viceChairman'
+            ? `/api/admin/about/leadership/${slot}/image?v=${Date.now()}`
+            : `/api/brand-assets/${slot}?v=${Date.now()}`;
+        };
+        const uploadBrandImage = async (slot, file) => {
+          const formData = new FormData();
+          formData.append('image', file);
+          const result = await api(`/api/admin/brand-assets/${encodeURIComponent(slot)}`, { method: 'POST', body: formData });
+          state.settings.brandAssets = result.brandAssets;
+          body.querySelector(`[data-brand-clear="${slot}"]`).disabled = false;
+          updateBrandPreview(slot);
+          showToast(result.message);
+        };
+        const openBrandImageEditor = (slot, file) => {
+          const asset = brandAssetSlots.find((item) => item.id === slot);
+          openImageCropEditor(file, {
+            title: asset?.title || 'Brand image',
+            aspectRatio: slot === 'banner' ? 16 / 9 : 1,
+            circular: slot === 'chairman' || slot === 'viceChairman',
+            onApply: (croppedFile) => uploadBrandImage(slot, croppedFile),
+          });
         };
         body.querySelectorAll('[data-brand-upload]').forEach((input) => {
           input.addEventListener('change', async () => {
             const file = input.files?.[0];
             if (!file) return;
-            const formData = new FormData();
-            formData.append('image', file);
-            try {
-              const result = await api(`/api/admin/brand-assets/${encodeURIComponent(input.dataset.brandUpload)}`, { method: 'POST', body: formData });
-              state.settings.brandAssets = result.brandAssets;
-              body.querySelector(`[data-brand-clear="${input.dataset.brandUpload}"]`).disabled = false;
-              updateBrandPreview(input.dataset.brandUpload);
-              showToast(result.message);
-            } catch (err) {
-              showToast(err.message);
-            } finally {
-              input.value = '';
+            const slot = input.dataset.brandUpload;
+            input.value = '';
+            if (!['image/jpeg', 'image/png'].includes(file.type)) {
+              showToast('Choose a JPEG or PNG image.');
+              return;
             }
+            openBrandImageEditor(slot, file);
           });
         });
         body.querySelectorAll('[data-brand-clear]').forEach((button) => {
@@ -2335,6 +2795,21 @@
   async function boot() {
     loadDraft();
     initializeCookieConsent();
+
+    const useStaticLogoFallback = (img) => {
+      if (img.dataset.staticLogoFallback) return;
+      img.dataset.staticLogoFallback = 'true';
+      img.src = '/assets/logo.jpg';
+    };
+    document.addEventListener('error', (event) => {
+      const img = event.target;
+      if (img instanceof HTMLImageElement && img.getAttribute('src') === '/api/brand-assets/logo') {
+        useStaticLogoFallback(img);
+      }
+    }, true);
+    document.querySelectorAll('img[src="/api/brand-assets/logo"]').forEach((img) => {
+      if (img.complete && img.naturalWidth === 0) useStaticLogoFallback(img);
+    });
 
     document.querySelectorAll('[data-nav]').forEach((el) => el.addEventListener('click', (e) => { e.preventDefault(); navigate(el.dataset.nav); }));
     document.getElementById('mobile-menu-btn').addEventListener('click', (e) => {

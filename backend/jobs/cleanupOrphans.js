@@ -1,8 +1,10 @@
 'use strict';
 
 require('dotenv').config();
-const { initializeDatabase, closeDatabase, getCollection } = require('../lib/db');
+const fs = require('fs');
+const { initializeDatabase, closeDatabase, getCollection, getSettings } = require('../lib/db');
 const { findOrphanedFiles, safeUnlink } = require('../lib/storage');
+const { BRAND_ASSET_DIR, getBrandAssetPath, removeBrandAsset } = require('../lib/brandAssets');
 const logger = require('../lib/logger');
 
 async function main() {
@@ -30,6 +32,34 @@ async function main() {
       logger.info('Removed orphaned upload', { file: o.name, size: o.size });
     }
   }
+
+  const [settings, aboutImages] = await Promise.all([
+    getSettings(),
+    getCollection('aboutContent').distinct('image', { image: { $type: 'string' } }),
+  ]);
+  const referencedBrandImages = new Set([
+    ...Object.values(settings.brandAssets || {}),
+    ...aboutImages,
+  ]);
+  let orphanBrandCount = 0;
+  if (fs.existsSync(BRAND_ASSET_DIR)) {
+    for (const name of fs.readdirSync(BRAND_ASSET_DIR)) {
+      const filePath = getBrandAssetPath(name);
+      if (!filePath || referencedBrandImages.has(name)) continue;
+      try {
+        const stat = fs.statSync(filePath);
+        if (Date.now() - stat.mtimeMs <= 60 * 60 * 1000) continue;
+        orphanBrandCount += 1;
+        if (!dryRun) {
+          await removeBrandAsset(name);
+          logger.info('Removed orphaned brand image', { file: name, size: stat.size });
+        }
+      } catch (error) {
+        logger.warn('Could not inspect orphaned brand image', { file: name, error: error.message });
+      }
+    }
+  }
+  logger.info('Orphaned brand image scan complete', { orphanCount: orphanBrandCount, dryRun });
   await closeDatabase();
 }
 

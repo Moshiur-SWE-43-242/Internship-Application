@@ -14,6 +14,7 @@ const OTPAuth = require('otpauth');
 const tempUploadsDir = fs.mkdtempSync(path.join(os.tmpdir(), 'msd-test-uploads-'));
 process.env.NODE_ENV = 'test';
 process.env.DISABLE_RATE_LIMIT = 'true';
+process.env.REDIS_URL = '';
 process.env.SECRETS_ENCRYPTION_KEY = crypto.randomBytes(32).toString('hex');
 process.env.UPLOAD_DIR = tempUploadsDir;
 process.env.MALWARE_SCAN_MODE = 'off';
@@ -209,6 +210,7 @@ test('API: Health check, security headers & CSP present', async () => {
   const res = await request(app).get('/api/health');
   assert.equal(res.status, 200);
   assert.equal(res.body.database, 'connected');
+  assert.equal(res.body.redis, 'disabled');
   assert.ok(res.headers['content-security-policy'], 'CSP header must be present');
   assert.equal(res.headers['x-content-type-options'], 'nosniff');
   assert.equal(res.headers['x-powered-by'], undefined);
@@ -237,6 +239,21 @@ test('Frontend: policy pages and cookie settings are served with navigation link
   assert.match(home.text, /id="cookie-preferences-dialog"/);
   assert.match(home.text, /id="cookie-accept"/);
   assert.match(home.text, /id="cookie-reject"/);
+});
+
+test('Frontend: application personal-information fields expose the requested placeholders', async () => {
+  const response = await request(app).get('/app.js');
+  assert.equal(response.status, 200);
+  for (const placeholder of [
+    'Enter your full name',
+    'Enter your email address',
+    'Enter your WhatsApp number',
+    'Enter your current location',
+    'Enter your university or institution',
+    'Enter your department',
+  ]) {
+    assert.ok(response.text.includes(`placeholder: '${placeholder}'`), `Missing placeholder: ${placeholder}`);
+  }
 });
 
 test('API: CSRF blocks cookie-authenticated POST without valid token', async () => {

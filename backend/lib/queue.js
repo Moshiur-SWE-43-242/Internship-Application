@@ -32,6 +32,11 @@ function getRedisClient() {
   }
 }
 
+function getRedisStatus() {
+  if (!String(process.env.REDIS_URL || '').trim()) return 'disabled';
+  return redisClient?.status || 'not_connected';
+}
+
 /**
  * Initializes BullMQ email queue & worker when REDIS_URL is configured.
  * If Redis is not configured, mailer executes directly without blocking startup.
@@ -106,6 +111,7 @@ async function closeQueueAndRedis() {
 
 module.exports = {
   getRedisClient,
+  getRedisStatus,
   initEmailQueue,
   enqueueEmail,
   closeQueueAndRedis,

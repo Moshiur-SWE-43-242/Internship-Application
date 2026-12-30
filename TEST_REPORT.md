@@ -1,34 +1,42 @@
 # Automated Test Report
 
-**Command Executed:** `node --test --test-force-exit backend/tests/security-and-integration.test.js`  
-**Database Engine:** Isolated `MongoMemoryReplSet` (real MongoDB 8.3 single-node replica set)  
-**Environment:** Windows 11, Node.js `v22.19.0`, `NODE_ENV=test`  
-**Final Result:** **14 / 14 PASSED (0 failed, 0 skipped, ~10.77s)**
+**Validation date:** 2026-12-30
+**Runtime:** Node.js 22; isolated MongoDB replica set for the app integration suite
+**Default command:** `npm test`
 
-## Executed Test Matrix
-| # | Test Case | Result | Duration |
-|---|---|---|---|
-| 1 | Unit: AES-256-GCM encrypt/decrypt secret & tamper detection | PASS | 2706 ms |
-| 2 | Unit: Argon2id password hashing + legacy scrypt migration compatibility | PASS | 764 ms |
-| 3 | Unit: Strong password validation rejects weak inputs | PASS | 0.8 ms |
-| 4 | Unit: CSV formula injection neutralization | PASS | 0.6 ms |
-| 5 | Unit: OTP email subject never leaks plaintext 6-digit code | PASS | 0.8 ms |
-| 6 | Unit: NoSQL operator & prototype pollution detection | PASS | 0.4 ms |
-| 7 | Unit: Conditional dynamic form validation | PASS | 1.0 ms |
-| 8 | Unit: PDF magic-byte and dangerous token checks | PASS | 12.3 ms |
-| 9 | Security: OTP 5-minute expiry, race-safe attempt limit & replay prevention | PASS | 105.5 ms |
-| 10 | API: Health check, security headers & CSP present | PASS | 44.0 ms |
-| 11 | API: CSRF blocks cookie-authenticated POST without valid token | PASS | 130.3 ms |
-| 12 | Integration: Admin login (legacy scrypt → Argon2id), encrypted SMTP, HR scoping, duplicate prevention, CSV export & audit trail | PASS | 2732.7 ms |
-| 13 | Security: MFA setup/verify flow & logout-all session revocation | PASS | 327.2 ms |
-| 14 | Security: Outbox never persists plaintext OTP HTML for sensitive categories | PASS | 78.2 ms |
+## Latest executed checks
 
-## Syntax Checks
-- `node --check backend/server.js` — PASS
-- `node --check backend/app.js` — PASS
-- `node --check frontend/app.js` — PASS
+| Check | Result | Evidence |
+|---|---|---|
+| JavaScript project syntax | PASS | `npm run check` |
+| Default unit/API/security/integration suite | PASS | `npm test`: 29 passed, 0 failed |
+| Production dependency audit | PASS | `npm audit --omit=dev`: 0 vulnerabilities |
+| Redis fake-client unit coverage | PASS | 8 cache tests are included in `npm test` |
+| Real Redis 7 integration | NOT RUN | `npm run test:redis` skipped its one integration test because `REDIS_URL` was not set |
+| Isolated app startup | PASS | Temporary MongoDB Memory Server replica set; `/api/health` returned 200 |
+| Compose configuration | PASS | `docker compose config --quiet` exited 0; Compose warned that `SECRETS_ENCRYPTION_KEY` was unset in the current shell |
+| Docker-backed runtime | BLOCKED | Docker CLI is present, but the Docker daemon is unavailable |
+| Browser/Playwright flows | PARTIAL | Manual integrated-browser check of the leadership section at 1425 px and 375 px; no horizontal overflow, responsive columns, profile split, image ratio, and justified text verified. Registration/application/dashboard browser flows were not run |
+| Production MongoDB/SMTP/ClamAV | NOT RUN | External services and credentials were not used |
 
-## Gaps Not Yet Automated
-- End-to-end Playwright browser tests (UI interactions & visual regression) were not added yet because Playwright browsers are not installed in this environment.
-- Live SMTP inbox delivery test requires an active Gmail App Password.
-- Live ClamAV `clamd` integration test requires a running ClamAV daemon.
+The 29 default tests comprise 8 cache-helper unit tests, 8 foundational security/validation tests, and 13 API, authorization, privacy, and app integration tests. They use MongoDB Memory Server for the application integration setup, not the configured production database.
+
+## Covered behavior
+
+- Authentication, OTP, MFA, session revocation, and CSRF.
+- Input validation, NoSQL-key rejection, CSV formula escaping, and PDF signature checks.
+- Public config filtering, fixed-slot admin branding uploads, privacy deletion requests, HR scoping, and application duplicate prevention.
+- Cache JSON serialization, fallback on Redis error, coalescing, TTL bounds, cross-cache invalidation, and in-flight stale-write races.
+- Requested application placeholder delivery and the four legal pages.
+
+## Real Redis integration
+
+See `npm run test:redis` and the disposable Redis 7 setup in `DEPLOYMENT_GUIDE.md`. The suite covers Redis version, SET/GET, TTL expiry, cache scope separation, coalescing, cross-client invalidation, and client reconnect. It does not stop or restart a shared Redis daemon; outage fallback is unit-tested with a failing fake client and requires a separately controlled manual service test for real Redis.
+
+## Not covered by this run
+
+- Browser registration/login/OTP/application flows, visual regression across the whole site, keyboard interaction, and modal accessibility.
+- Redis outage/restart under live application traffic, multiple independent Node processes, or production-like load.
+- Atlas connectivity/TLS, real SMTP delivery, ClamAV scanning, backup restoration, deployment HTTPS, and production storage permissions.
+
+Passing these checks is not a production deployment sign-off.
