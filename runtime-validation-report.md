@@ -1,48 +1,40 @@
 # Runtime Validation Report
 
-**Generated:** 2026-12-29T15:46:00+06:00  
+**Validation date:** 2026-12-30
 **Target:** M-Square Devs Internship Application
 
 ## Summary
 
-| Step | Status | Exit Code | Details |
-|---|---|---:|---|
-| Startup | PASS | 0 | `backend/server.js` started on `127.0.0.1:4189` against an isolated in-memory MongoDB replica set; `/api/health` returned 200. |
-| Integration tests | PASS | 0 | `npm test`: 26 passed, 0 failed. Includes cache fallback/coalescing/invalidation, admin-managed brand images, auth/security flows, deletion requests, and policy-page delivery. |
-| Syntax checks | PASS | 0 | `npm run check` completed successfully. |
-| Production dependency audit | PASS | 0 | `npm audit --omit=dev`: 0 vulnerabilities. |
-| Browser checks | PASS | 0 | Verified policy rendering and navigation, first-visit optional preferences off, reject flow, settings dialog close/focus return, and mobile layout without horizontal page overflow. |
+| Area | Status | Evidence |
+|---|---|---|
+| Isolated app startup | PASS | Temporary MongoDB Memory Server replica set; `/api/health` returned 200 |
+| Syntax | PASS | `npm run check` |
+| Automated suite | PASS | `npm test`: 29 passed, 0 failed |
+| Production dependency audit | PASS | `npm audit --omit=dev`: 0 vulnerabilities |
+| Redis helper tests | PASS | 8 fake-client cache tests included in `npm test` |
+| Real Redis 7 integration | NOT RUN | `npm run test:redis` skipped because `REDIS_URL` was not set |
+| Compose configuration | PASS | `docker compose config --quiet` exited 0; `SECRETS_ENCRYPTION_KEY` was unset in the current shell |
+| Docker Compose / container | BLOCKED | Docker CLI is installed, but `docker info` could not connect to the Docker Desktop daemon |
+| Browser/Playwright | PARTIAL | Manual integrated-browser check of leadership layout at 1425 px and 375 px; no horizontal overflow, responsive columns, profile split, image ratio, and justified text verified. Other browser workflows were not run |
+| Production MongoDB, SMTP, ClamAV | NOT RUN | No external service credentials or endpoints were used |
 
-**Overall:** PASS for the isolated code/runtime checks above. This is **not** a production deployment sign-off; external infrastructure and owner confirmations remain outstanding.
+An isolated startup smoke check against temporary in-memory MongoDB was recorded in the previous validation pass on 2026-12-29. It was not repeated for this report. The current automated suite also uses an isolated MongoDB Memory Server replica set; this does not establish production Atlas connectivity.
 
-## Environment and validation scope
+## Scope and limits
 
-- Node.js: available, v22.19.0.
-- Docker: unavailable; `docker info` could not connect to `npipe:////./pipe/dockerDesktopLinuxEngine`.
-- Infrastructure tier: in-memory MongoDB replica set used for test and isolated startup checks. A real managed MongoDB deployment was not tested.
-- Redis tier: cache behavior was unit-tested with an in-memory Redis-compatible fake, including Redis failure fallback and in-flight invalidation. A real Redis service and load benchmarks were not exercised.
-- Browser tier: integrated browser/Playwright checks ran independently of Docker.
-- The runtime smoke server used temporary in-memory data and blank SMTP settings; no real applicant or production database records were used.
-- SMTP delivery, external provider connectivity, deployment TLS, backups, and multi-instance operation were not exercised.
-
-## Policy pages
-
-The Express server returned HTTP 200 and the expected page heading for:
-
-- `frontend/privacy-policy.html`
-- `frontend/terms-of-service.html`
-- `frontend/cookie-policy.html`
-- `frontend/refund-policy.html`
-
-Each page includes policy navigation and links to the other policies. Cookie Settings from a policy page opens the preferences dialog in the portal.
+- The default suite covers cache behavior with a fake Redis client, authorization, security, application flows, privacy request behavior, branding uploads, and delivery of the legal pages.
+- The standalone Redis integration suite is available through `npm run test:redis`. It requires a disposable Redis 7 service and was skipped here. Its exact setup is in `DEPLOYMENT_GUIDE.md`.
+- No load benchmarks, multi-process deployment, real Redis outage/restart under app traffic, real SMTP delivery, backup restoration, ClamAV connection, HTTPS proxy, or production storage validation occurred.
+- Full-site browser workflows, screen-reader/keyboard flows, and responsive layouts outside the leadership section were not exercised in this pass.
 
 ## Remaining production gates
 
-1. Resolve the `[REQUIRES OWNER CONFIRMATION]` items in the policies, including the legal entity/jurisdiction, privacy contact, provider/processing details, retention and deletion rules, and fee claims. Obtain appropriate legal review before publishing the policies as final.
-2. Verify production MongoDB connectivity, access restrictions, backup/restore, and operational monitoring in the deployment environment. The configured remote database was intentionally not modified or used for this smoke test.
-3. Configure and verify real SMTP delivery before enabling applicant registration or application submission.
-4. Configure durable private CV storage and a shared rate-limit store before using multiple application replicas.
-5. Verify the deployed Redis connection and run realistic cache/load benchmarks; unit tests do not establish production throughput.
-6. Confirm the production reverse-proxy/HTTPS setup, trusted proxy settings, secrets, and privileged-account MFA enrollment.
+1. Verify Atlas health, network access, and TLS connectivity from the actual deployment environment; never disable TLS validation.
+2. Verify Redis 7, cross-instance cache invalidation, recovery after service restart, and realistic load using disposable/staging infrastructure.
+3. Configure and verify real SMTP delivery and the malware-scanning policy before enabling applicant traffic.
+4. Configure shared, durable, private upload storage before running multiple app instances; local filesystem paths are not automatically shared across hosts.
+5. Test backup/restore and preserve the encryption key. The current deployment guide documents that key rotation has no key-ID/keyring tooling.
+6. Run browser-based registration, application, dashboard, accessibility, and whole-site responsive tests before production release.
+7. Obtain owner/legal confirmation for policy placeholders and confirm production secrets, HTTPS, proxy trust, and privileged-account MFA enrollment.
 
-No generated browser test files or Playwright dependency were added; browser validation was performed interactively, while the repository's existing Node test suite remains the automated test command.
+**Assessment:** automated code checks pass, but production readiness is **not established**. External service, infrastructure, browser, and load validations remain outstanding.

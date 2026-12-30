@@ -8,7 +8,7 @@ const path = require('path');
 const { pingDatabase, getCollection, getSettings, getSmtp, computeEffectiveRoleState } = require('./lib/db');
 const { attachUser, sanitizeUser, mfaRequiredForPrivileged } = require('./lib/auth');
 const { isSmtpConfigured } = require('./lib/mailer');
-const { isQueueEnabled } = require('./lib/queue');
+const { isQueueEnabled, getRedisStatus } = require('./lib/queue');
 const { CACHE_PREFIX, configuredTtl, remember } = require('./lib/cache');
 const { BRAND_ASSET_SLOTS, getBrandAssetPath } = require('./lib/brandAssets');
 const { securityHeadersMiddleware } = require('./middleware/security');
@@ -22,6 +22,7 @@ const applicationsRoutes = require('./modules/applications/applications.routes')
 const hrRoutes = require('./modules/hr/hr.routes');
 const adminRoutes = require('./modules/admin/admin.routes');
 const privacyRoutes = require('./modules/privacy/privacy.routes');
+const { adminRouter: aboutAdminRoutes, publicRouter: aboutPublicRoutes } = require('./modules/about/about.routes');
 const PUBLIC_DIR = path.join(__dirname, '..', 'frontend');
 const PUBLIC_SETTINGS_KEYS = [
   'companyName', 'tagline', 'recruitmentTitle', 'officialEmail', 'supportEmail',
@@ -69,6 +70,7 @@ function createApp() {
       res.status(200).json({
         status: 'ok',
         database: 'connected',
+        redis: getRedisStatus(),
         queue: isQueueEnabled() ? 'bullmq' : 'direct',
         uptimeSec: Math.round(process.uptime()),
       });
@@ -80,6 +82,15 @@ function createApp() {
   app.get('/api/brand-assets/:slot', async (req, res, next) => {
     const slot = req.params.slot;
     if (!BRAND_ASSET_SLOTS.has(slot)) return res.status(404).json({ error: 'Brand asset not found.' });
+
+    if (slot === 'chairman' || slot === 'viceChairman') {
+      const leader = await getCollection('aboutContent').findOne({
+        kind: 'leadership',
+        slot,
+        status: 'published',
+      }, { projection: { _id: 1 } });
+      if (!leader) return res.status(404).json({ error: 'Brand asset not found.' });
+    }
 
     const settings = await getSettings();
     const uploadedPath = getBrandAssetPath(settings.brandAssets?.[slot]);
@@ -158,6 +169,8 @@ function createApp() {
   app.use('/api', csrfProtection);
 
   // Modular API Routers
+  app.use('/api/public/about', aboutPublicRoutes);
+  app.use('/api/admin/about', aboutAdminRoutes);
   app.use('/api/auth', authRoutes);
   app.use('/api/forms', formsRoutes);
   app.use('/api/applications', applicationsRoutes);

@@ -1,6 +1,6 @@
 'use strict';
 
-const { getRedisClient } = require('./queue');
+const { getRedisClient, getRedisStatus } = require('./queue');
 const logger = require('./logger');
 
 const CACHE_PREFIX = 'msd:cache:';
@@ -60,6 +60,17 @@ function createCache(options = {}) {
       .map(([pattern, epoch]) => `${pattern}:${epoch}`)
       .sort()
       .join('|');
+  }
+
+  function getVersionKey(key) {
+    const category = key.slice(CACHE_PREFIX.length).split(':', 1)[0];
+    return `${CACHE_PREFIX}version:${category}`;
+  }
+
+  async function getCacheEpoch(key) {
+    const localEpoch = getInvalidationEpoch(key);
+    const sharedEpoch = await runRedis('version-read', (client) => client.get(getVersionKey(key)));
+    return `${localEpoch}:${sharedEpoch || '0'}`;
   }
 
   function reportFailure(operation, error) {
@@ -180,6 +191,8 @@ function createCache(options = {}) {
     for (const key of inFlight.keys()) {
       if (matchesPattern(key, pattern)) inFlight.delete(key);
     }
+    const category = pattern.slice(CACHE_PREFIX.length).split(':', 1)[0];
+    await runRedis('version-increment', (redis) => redis.incr(`${CACHE_PREFIX}version:${category}`));
     const client = getClient('scan');
     if (!client) return 0;
     let cursor = '0';
@@ -221,6 +234,7 @@ function createCache(options = {}) {
     const existing = inFlight.get(key);
     if (existing) {
       stats.coalesced += 1;
+      const joinEpoch = await getCacheEpoch(key);
       let timer;
       const timeout = new Promise((resolve) => {
         timer = setTimeout(() => resolve({ timedOut: true }), coalesceWaitMs);
@@ -228,26 +242,36 @@ function createCache(options = {}) {
       });
       const shared = await Promise.race([existing.then((value) => ({ value })), timeout]);
       clearTimeout(timer);
-      if (!shared.timedOut) return shared.value;
+      if (!shared.timedOut) {
+        const currentEpoch = await getCacheEpoch(key);
+        if (shared.value.epoch === currentEpoch && joinEpoch === currentEpoch) return shared.value.value;
+        stats.misses += 1;
+        stats.mongoFallbacks += 1;
+        return fetchFunction();
+      }
       stats.coalesceTimeouts += 1;
       stats.mongoFallbacks += 1;
       return fetchFunction();
     }
 
     const pending = (async () => {
-      let epoch = getInvalidationEpoch(key);
+      let epoch = await getCacheEpoch(key);
       const cached = await getCache(key);
-      if (epoch === getInvalidationEpoch(key) && cached !== undefined) return cached;
-      epoch = getInvalidationEpoch(key);
+      const epochAfterRead = await getCacheEpoch(key);
+      if (epoch === epochAfterRead && cached !== undefined) return { value: cached, epoch };
+      epoch = epochAfterRead;
       stats.misses += 1;
       stats.mongoFallbacks += 1;
       const value = await fetchFunction();
-      if (epoch === getInvalidationEpoch(key)) await setCache(key, value, ttlSeconds);
-      return value;
+      if (epoch === await getCacheEpoch(key)) {
+        await setCache(key, value, ttlSeconds);
+        if (epoch !== await getCacheEpoch(key)) await deleteCache(key);
+      }
+      return { value, epoch };
     })();
     inFlight.set(key, pending);
     try {
-      return await pending;
+      return (await pending).value;
     } finally {
       if (inFlight.get(key) === pending) inFlight.delete(key);
     }
@@ -257,6 +281,7 @@ function createCache(options = {}) {
     return {
       ...stats,
       enabled: Boolean(String(process.env.REDIS_URL || '').trim()),
+      redisStatus: getRedisStatus(),
       circuitOpen: Date.now() < circuitOpenUntil,
       inFlightRequests: inFlight.size,
     };

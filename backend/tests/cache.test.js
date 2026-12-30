@@ -18,6 +18,11 @@ function createMemoryRedis() {
       ttls.set(key, ttl);
       return 'OK';
     },
+    async incr(key) {
+      const next = Number(values.get(key) || 0) + 1;
+      values.set(key, String(next));
+      return next;
+    },
     async del(...keys) {
       let deleted = 0;
       keys.forEach((key) => {
@@ -56,7 +61,8 @@ test('Redis cache remembers JSON values and invalidates matching keys', async ()
   assert.equal((await cache.getCacheStats()).hits, 1);
 
   assert.equal(await cache.invalidateCacheByTag('public-config'), 1);
-  assert.equal(redis.values.size, 0);
+  assert.equal(redis.values.has(`${CACHE_PREFIX}public-config:v1`), false);
+  assert.equal(redis.values.get(`${CACHE_PREFIX}version:public-config`), '1');
 });
 
 test('Redis failures fall back to the source fetch without returning cached private data', async () => {
@@ -115,6 +121,40 @@ test('Invalidation prevents an in-flight stale fetch from repopulating the cache
   releaseFirstFetch();
   assert.deepEqual(await first, { version: 1 });
   assert.deepEqual(await cache.getCache(`${CACHE_PREFIX}public-config:v1`), { version: 2 });
+});
+
+test('Invalidation on one cache instance is visible to another instance', async () => {
+  const redis = createMemoryRedis();
+  const firstInstance = createTestCache(redis);
+  const secondInstance = createTestCache(redis);
+  await firstInstance.remember(`${CACHE_PREFIX}public-config:v1`, 60, async () => ({ version: 1 }));
+
+  await secondInstance.invalidateCacheByTag('public-config');
+  const fresh = await firstInstance.remember(`${CACHE_PREFIX}public-config:v1`, 60, async () => ({ version: 2 }));
+  assert.deepEqual(fresh, { version: 2 });
+  assert.deepEqual(await firstInstance.getCache(`${CACHE_PREFIX}public-config:v1`), { version: 2 });
+});
+
+test('A delayed Redis SET cannot restore stale data after cross-instance invalidation', async () => {
+  const redis = createMemoryRedis();
+  const originalSet = redis.set.bind(redis);
+  let releaseSet;
+  let signalSet;
+  const setStarted = new Promise((resolve) => { signalSet = resolve; });
+  redis.set = async (...args) => {
+    signalSet();
+    await new Promise((resolve) => { releaseSet = resolve; });
+    return originalSet(...args);
+  };
+  const firstInstance = createTestCache(redis);
+  const secondInstance = createTestCache(redis);
+  const pending = firstInstance.remember(`${CACHE_PREFIX}public-config:v1`, 60, async () => ({ version: 1 }));
+  await setStarted;
+
+  await secondInstance.invalidateCacheByTag('public-config');
+  releaseSet();
+  assert.deepEqual(await pending, { version: 1 });
+  assert.equal(await firstInstance.getCache(`${CACHE_PREFIX}public-config:v1`), undefined);
 });
 
 test('Cache rejects keys and invalidation patterns outside the namespace', async () => {

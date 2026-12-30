@@ -6,6 +6,7 @@ Full-stack, full-screen recruitment web application built with **Node.js, Expres
 
 - **Full-Screen Corporate UI:** Full-screen recruitment portal with M-Square Devs branding.
 - **About & Role Specifications:** Company information and clickable specifications for all five internship roles.
+- **About Section CMS:** Admin-managed leadership profiles, four department groups, member profiles, reviews, and interview board entries with explicit publication controls.
 - **Contact:** Official contact in About; support email in the footer.
 - **Dual-Semester Academic Logic:** 1–8 semesters across 1–4 years.
 - **Tri-Semester Academic Logic:** 1–12 semesters across 1–4 years.
@@ -36,6 +37,10 @@ Open [http://127.0.0.1:4173](http://127.0.0.1:4173).
 
 Before starting, copy `.env.example` to `.env`, set `MONGODB_URI` to your MongoDB Atlas connection string, and set `MONGODB_DB` to the database name. Both values are required; the server will not start without them.
 
+Run code checks and the default suite with `npm run check` and `npm test`. The real Redis integration test is separate: start the disposable Redis 7 service with `docker compose up -d redis`, set `REDIS_URL=redis://127.0.0.1:6379`, and run `npm run test:redis`. See the deployment guide for PowerShell commands and limitations.
+
+For the complete local Compose stack, run `docker compose up -d --build`; MongoDB and Redis are available to the app through the private Compose network. Redis is bound to loopback only for running `npm run test:redis` from the host.
+
 For a new installation without imported users, also set `ADMIN_EMAIL` and a strong `ADMIN_PASSWORD` in `.env`; there is no default admin password in the source. Keep `.env` private and untracked.
 
 On the first connection to an empty MongoDB database, if `data/db.json` exists, the app imports its existing records and leaves the file as a local backup. Confirm users, applications, roles, and settings in MongoDB before removing the backup. If no legacy JSON file exists, the app seeds the initial role/site data and creates the bootstrap administrator from the environment values above.
@@ -53,6 +58,12 @@ Set `ADMIN_EMAIL`, `ADMIN_NAME`, and a unique strong `ADMIN_PASSWORD` in `.env` 
 
 SMTP must be configured before a new account can be registered or an application submitted. Without SMTP, the portal does not generate or display test OTPs and does not claim that an email was sent. Application confirmation emails go directly to the applicant's verified account email.
 
+## About Section Management
+
+Administrators can manage About content from **Admin Panel → About Section**. The CMS provides fixed Chairman and Vice Chairman profiles, four department slots, department members, customer reviews, and interview-board profiles. Changes remain private until published; the public About page only receives published records, and unpublished leadership portraits are not publicly served. Leadership messages continue to use the existing Site Settings fields.
+
+Department/member and review/interview entries support ordering, drafts, publishing, unpublishing, archiving, and confirmed deletion. Content images use the existing validated branding-image storage and browser crop editor. Uploads and edits are admin-only, publication changes are audited, and public About cache entries are invalidated after writes. The JSON endpoints are `GET /api/admin/about`, CRUD routes under `/api/admin/about`, image upload at `POST /api/admin/about/images`, and `GET /api/public/about`.
+
 ## Production Deployment
 
 - Set `NODE_ENV=production`, `MONGODB_URI`, `MONGODB_DB`, `ADMIN_EMAIL`, and a unique strong `ADMIN_PASSWORD` in the deployment environment. Keep SMTP credentials in the secret manager or deployment environment; never commit `.env`.
@@ -64,6 +75,7 @@ SMTP must be configured before a new account can be registered or an application
 - The built-in account rate limit uses in-process storage. Configure a shared rate-limit store before running multiple application replicas.
 - Persist `data/uploads` on durable private storage and back it up, or replace local disk uploads with a private object store before using multiple application instances. Keep uploaded CV access behind the authenticated application routes.
 - Use a process manager or hosting platform to restart failed instances, and take verified MongoDB and uploaded-file backups before production rollout.
+- See [DEPLOYMENT_GUIDE.md](./DEPLOYMENT_GUIDE.md) for cache integration testing, Redis outage guidance, key-preservation/rotation limits, and multi-instance storage constraints.
 
 ## Troubleshooting MongoDB Atlas TLS startup errors
 
