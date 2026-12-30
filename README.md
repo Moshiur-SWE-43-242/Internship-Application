@@ -14,14 +14,16 @@ Full-stack, full-screen recruitment web application built with **Node.js, Expres
 - **Application Confirmation:** Sends the applicant a receipt containing the reference ID, position, and role requirements.
 - **MongoDB Persistence:** Users, applications, roles, settings, OTPs, sessions, and email history use MongoDB collections.
 - **PDF CV Upload:** Validates PDF files and serves them through role-protected routes.
+- **Applicant Photo:** Requires one recent JPEG/PNG formal photograph alongside the CV; applicant and assigned HR/Admin access is protected.
+- **CV Storage Optimization:** Losslessly gzip-compresses a CV only when the stored result is smaller and transparently serves the original PDF bytes on download.
 - **Role-Based Access:** Applicants manage applications; Admin grants HR access and controls roles and settings.
 
 ## Project Structure
 
 ```text
 backend/
-	server.js
-	lib/       MongoDB, authentication, and mail services
+ server.js
+ lib/       MongoDB, authentication, and mail services
 frontend/    Static HTML, CSS, JavaScript, and assets
 data/        Git-ignored JSON migration backup and uploaded CV files
 ```

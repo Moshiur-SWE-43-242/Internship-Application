@@ -1,8 +1,9 @@
 # Database Improvements — MongoDB Native Driver
 
 ## Collections Added / Upgraded
+
 | Collection | Purpose | Key Indexes |
-|---|---|---|
+| --- | --- | --- |
 | `users` | Accounts with Argon2id hashes, suspension flags, encrypted TOTP MFA secrets, hashed backup codes, lockout counters | `email` (unique), `id` (unique), `role` |
 | `roles` | Recruitment campaigns with lifecycle `status`, `openAt`, `closeAt`, `activeFormVersion` | `id` (unique), `{ status, sortOrder }` |
 | `applications` | Applications with immutable `formVersion`, `formSnapshot`, `statusHistory`, `internalNotes`, `interviews`, `answersById` | `refId` (unique), `{ userId, positionId }` (unique compound!), `{ userId, submittedAt }`, `{ positionId, status, submittedAt }`, `{ status, submittedAt }` |
@@ -15,6 +16,7 @@
 | `smtp` | Encrypted SMTP credentials (`passEncrypted` AES-256-GCM envelope) | `_id: 'config'` |
 
 ## Data Integrity & Safe Migrations
+
 - **Zero destructive changes:** Legacy records in `users`, `applications`, `roles`, and `settings` are preserved intact.
 - **Replica Set Transactions:** `runWithOptionalTransaction()` uses MongoDB multi-document transactions when connected to a Replica Set / Atlas, with graceful fallback on standalone MongoDB instances.
 - **Idempotent Security Migrations (`runSecurityMigrations`):**

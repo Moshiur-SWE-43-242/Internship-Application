@@ -2,8 +2,12 @@
 
 const crypto = require('crypto');
 const fs = require('fs');
+const path = require('path');
+const zlib = require('zlib');
+const { pipeline } = require('stream');
 const express = require('express');
 const multer = require('multer');
+const { inspectBrandImage } = require('../../lib/brandAssets');
 
 const {
   getCollection,
@@ -21,6 +25,7 @@ const {
   generateStoredFileName,
   resolveSafePath,
   safeUnlink,
+  compressPdfIfSmaller,
   createSignedDownloadToken,
   verifySignedDownloadToken,
   sanitizeDownloadFilename,
@@ -36,6 +41,7 @@ const { logAudit } = require('../audit/audit.service');
 
 const router = express.Router();
 const MAX_PDF_BYTES = Number(process.env.MAX_PDF_BYTES) || 10 * 1024 * 1024;
+const MAX_APPLICANT_PHOTO_BYTES = 5 * 1024 * 1024;
 const SIGNED_URL_TTL_SEC = Number(process.env.SIGNED_URL_TTL_SEC) || 120;
 
 const uploadStorage = multer.diskStorage({
@@ -43,13 +49,24 @@ const uploadStorage = multer.diskStorage({
     ensureUploadDir();
     cb(null, UPLOAD_DIR);
   },
-  filename: (_req, _file, cb) => cb(null, generateStoredFileName()),
+  filename: (_req, file, cb) => {
+    const extension = file.fieldname === 'applicantPhoto'
+      ? (file.mimetype === 'image/png' ? 'png' : 'jpg')
+      : 'pdf';
+    cb(null, generateStoredFileName(extension));
+  },
 });
 
 const uploadMiddleware = multer({
   storage: uploadStorage,
-  limits: { fileSize: MAX_PDF_BYTES, files: 2 },
+  limits: { fileSize: Math.max(MAX_PDF_BYTES, MAX_APPLICANT_PHOTO_BYTES), files: 3 },
   fileFilter: (_req, file, cb) => {
+    if (file.fieldname === 'applicantPhoto') {
+      const extensionOk = /\.(?:jpe?g|png)$/i.test(file.originalname || '');
+      const mimeOk = file.mimetype === 'image/jpeg' || file.mimetype === 'image/png';
+      if (!extensionOk || !mimeOk) return cb(new Error('Applicant photo must be a JPEG or PNG image.'));
+      return cb(null, true);
+    }
     const extOk = /\.pdf$/i.test(file.originalname || '');
     const mimeOk = !file.mimetype || file.mimetype === 'application/pdf';
     if (!extOk || !mimeOk) return cb(new Error('Only PDF files (.pdf) are accepted.'));
@@ -95,20 +112,53 @@ router.post('/', requireVerified, async (req, res, next) => {
         return res.status(403).json({ error: 'Applications are currently closed by the administrator.' });
       }
 
-      const cvFile = uploadedFiles.find((f) => f.fieldname === 'cv');
-      if (!cvFile) {
+      const cvFiles = uploadedFiles.filter((file) => file.fieldname === 'cv');
+      if (cvFiles.length !== 1) {
         cleanupAll();
-        return res.status(400).json({ error: 'Please upload your CV/Resume in PDF format.' });
+        return res.status(400).json({ error: 'Please upload exactly one CV/Resume in PDF format.' });
+      }
+      const cvFile = cvFiles[0];
+      if (uploadedFiles.some((file) => file.fieldname !== 'applicantPhoto' && file.size > MAX_PDF_BYTES)) {
+        cleanupAll();
+        return res.status(400).json({ error: `Each PDF file must be ${Math.ceil(MAX_PDF_BYTES / (1024 * 1024))} MB or smaller.` });
+      }
+      const applicantPhotos = uploadedFiles.filter((file) => file.fieldname === 'applicantPhoto');
+      if (applicantPhotos.length !== 1) {
+        cleanupAll();
+        return res.status(400).json({ error: 'Please upload one recent formal photo in JPEG or PNG format.' });
+      }
+      const applicantPhoto = applicantPhotos[0];
+      if (applicantPhoto.size > MAX_APPLICANT_PHOTO_BYTES) {
+        cleanupAll();
+        return res.status(400).json({ error: 'Applicant photo must be 5 MB or smaller.' });
       }
 
-      // Scan every uploaded PDF (magic bytes + heuristic + optional/required ClamAV)
+      let applicantPhotoInfo;
       for (const file of uploadedFiles) {
+        if (file.fieldname === 'applicantPhoto') {
+          try {
+            const photoBuffer = await fs.promises.readFile(file.path);
+            applicantPhotoInfo = inspectBrandImage(photoBuffer, file.mimetype);
+          } catch (error) {
+            cleanupAll();
+            return res.status(400).json({ error: error.message || 'Applicant photo is invalid.' });
+          }
+          continue;
+        }
         const scan = await scanUploadedPdf(file.path);
         if (!scan.clean) {
           cleanupAll();
           return res.status(400).json({ error: scan.reason || 'Uploaded PDF failed security checks.' });
         }
       }
+      if (!applicantPhotoInfo) {
+        cleanupAll();
+        return res.status(400).json({ error: 'Applicant photo is invalid.' });
+      }
+
+      const cvStorage = await compressPdfIfSmaller(cvFile.path);
+      cvFile.path = cvStorage.filePath;
+      cvFile.filename = cvStorage.fileName;
 
       let payload;
       try {
@@ -202,7 +252,9 @@ router.post('/', requireVerified, async (req, res, next) => {
       const formSnapshot = formVersionDoc ? formVersionDoc.fields : [];
 
       if (payload.answersById && formVersionDoc) {
-        const extraUploadedIds = new Set(uploadedFiles.map((f) => f.fieldname));
+        const extraUploadedIds = new Set(uploadedFiles
+          .filter((file) => file.fieldname !== 'cv' && file.fieldname !== 'applicantPhoto')
+          .map((file) => file.fieldname));
         const dynCheck = validateDynamicAnswers(formVersionDoc.fields, payload.answersById, extraUploadedIds);
         if (!dynCheck.ok) {
           cleanupAll();
@@ -225,7 +277,7 @@ router.post('/', requireVerified, async (req, res, next) => {
       }
 
       const extraAttachments = uploadedFiles
-        .filter((f) => f.fieldname !== 'cv')
+        .filter((f) => f.fieldname !== 'cv' && f.fieldname !== 'applicantPhoto')
         .map((f) => ({
           fieldId: f.fieldname,
           originalName: f.originalname,
@@ -271,7 +323,12 @@ router.post('/', requireVerified, async (req, res, next) => {
         declarationsAccepted: true,
         cvFileName: sanitizeDownloadFilename(cvFile.originalname, `${refId}_CV.pdf`),
         cvFileSize: cvFile.size,
+        cvStoredFileSize: cvStorage.storedSize,
+        cvWasCompressed: cvStorage.compressed,
         storedFileName: cvFile.filename,
+        photoFileName: applicantPhoto.filename,
+        photoMimeType: applicantPhotoInfo.mimeType,
+        photoFileSize: applicantPhoto.size,
         extraAttachments,
         // Workflow fields
         status: 'New',
@@ -330,7 +387,8 @@ router.post('/', requireVerified, async (req, res, next) => {
         ...emailPayload,
       });
 
-      const { _id, storedFileName, extraAttachments: _ea, internalNotes: _in, ...safeRecord } = record;
+      const { _id, storedFileName, photoFileName, photoMimeType, photoFileSize, cvStoredFileSize, cvWasCompressed, extraAttachments: _ea, internalNotes: _in, ...safeRecord } = record;
+      safeRecord.hasApplicantPhoto = Boolean(photoFileName);
       res.status(201).json({
         application: safeRecord,
         confirmationMessage: settings.confirmationMessage,
@@ -352,7 +410,39 @@ router.get('/mine', requireVerified, async (req, res) => {
     )
     .sort({ submittedAt: -1 })
     .toArray();
-  res.json({ applications: mine });
+  res.json({
+    applications: mine.map(({ photoFileName, ...record }) => ({
+      ...record,
+      hasApplicantPhoto: Boolean(photoFileName),
+    })),
+  });
+});
+
+router.get('/:refId/photo', requireAuth, async (req, res, next) => {
+  const record = await getCollection('applications').findOne({ refId: req.params.refId });
+  if (!record) return res.status(404).json({ error: 'Application not found.' });
+  if (!canUserAccessApplication(req, record)) return res.status(403).json({ error: 'Access denied for this document.' });
+  const filePath = resolveSafePath(record.photoFileName);
+  if (!filePath || !fs.existsSync(filePath)) return res.status(404).json({ error: 'Applicant photo not found.' });
+
+  await logAudit({
+    action: 'application.photo_viewed',
+    targetType: 'application',
+    targetId: record.refId,
+    metadata: { positionId: record.positionId },
+    req,
+  });
+  res.set({
+    'Content-Type': record.photoMimeType || (path.extname(filePath).toLowerCase() === '.png' ? 'image/png' : 'image/jpeg'),
+    'Content-Disposition': 'inline',
+    'X-Content-Type-Options': 'nosniff',
+    'Cache-Control': 'private, no-store',
+  });
+  res.sendFile(filePath, (error) => {
+    if (!error) return;
+    if ((error.code === 'ENOENT' || error.status === 404) && !res.headersSent) return res.status(404).end();
+    next(error);
+  });
 });
 
 /**
@@ -432,7 +522,14 @@ router.get('/:refId/cv', async (req, res) => {
   res.setHeader('X-Content-Type-Options', 'nosniff');
   res.setHeader('Cache-Control', 'private, no-store');
   res.setHeader('Content-Disposition', `attachment; filename="${safeName}"`);
-  fs.createReadStream(filePath).pipe(res);
+  const streams = [fs.createReadStream(filePath)];
+  if (String(rec.storedFileName).endsWith('.pdf.gz')) streams.push(zlib.createGunzip());
+  streams.push(res);
+  pipeline(...streams, (error) => {
+    if (!error) return;
+    if (res.headersSent) return res.destroy(error);
+    next(error);
+  });
 });
 
 module.exports = router;

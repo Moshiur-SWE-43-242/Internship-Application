@@ -7,7 +7,7 @@
 ## Latest executed checks
 
 | Check | Result | Evidence |
-|---|---|---|
+| --- | --- | --- |
 | JavaScript project syntax | PASS | `npm run check` |
 | Default unit/API/security/integration suite | PASS | `npm test`: 29 passed, 0 failed |
 | Production dependency audit | PASS | `npm audit --omit=dev`: 0 vulnerabilities |

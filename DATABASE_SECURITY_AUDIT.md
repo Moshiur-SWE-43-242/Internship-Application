@@ -13,7 +13,7 @@ State-changing API requests are protected by the double-submit CSRF token and or
 ## Collection access matrix
 
 | Collection | Public read | Public write | Applicant | HR | Admin | Ownership and restrictions |
-|---|---|---|---|---|---|---|
+| --- | --- | --- | --- | --- | --- | --- |
 | `users` | No raw documents. `/api/config` returns only the current authenticated user's sanitized profile; `/api/auth/me` requires authentication. | Registration creates a `user` account after validation. | Reads own sanitized profile; can change password and manage own sessions/MFA as allowed. | Reads own sanitized profile. | Reads redacted user records; can update role, verification, suspension, assignments, and delete an account. | Password hashes, MFA secrets, and backup hashes are excluded from admin user responses. Login and reset flows do not return user documents. |
 | `roles` | `/api/config` exposes non-draft, non-archived role descriptions and effective status. | No public write. | Reads public role information. | `/api/hr/assignments` returns assigned roles; public role information remains available. | Reads and updates all roles and campaign status/deadline fields. | Draft and archived roles are withheld from non-admin configuration responses. |
 | `applications` | No public read. | No anonymous write. | Verified account can create an application; ownership is taken from `req.user.id`. `/mine` queries only that ID. | Reads/updates only applications whose `positionId` is assigned; export uses the same scope. | Full application access; can delete applications. | Compound unique index on `{userId, positionId}` prevents duplicate applications. Private notes and stored file keys are excluded from applicant responses. |
@@ -30,7 +30,7 @@ State-changing API requests are protected by the double-submit CSRF token and or
 ## Public endpoint audit
 
 | Endpoint | Public behavior | Private-data boundary |
-|---|---|---|
+| --- | --- | --- |
 | `GET /api/health` | Returns service/database readiness, queue mode, and uptime. | Does not return credentials, collection contents, or user information. |
 | `GET /api/csrf-token` | Issues/returns the CSRF token cookie value. | Token is not an authentication credential; mutations still require origin and token checks. |
 | `GET /api/config` | Returns an allowlisted settings view, public role metadata, SMTP configured boolean, and a sanitized current-user profile when signed in. | Does not return hashes, MFA secrets, SMTP credentials, applications, or internal email templates to public users. |
@@ -46,7 +46,7 @@ All other application, HR, and admin routes are gated by authentication, verific
 ## Findings and remediation
 
 | # | Severity | File | Lines | Finding | Status |
-|---|---|---|---|---|---|
+| --- | --- | --- | --- | --- | --- |
 | 1 | HIGH | `backend/modules/auth/auth.routes.js`; `backend/lib/auth.js` | MFA setup/disable routes; privileged middleware | An authenticated privileged user could replace or disable MFA without proving the current factor. | Fixed: replacement and disable require a valid TOTP or atomically consumed backup code; disable is rejected while policy requires MFA. |
 | 2 | MEDIUM | `backend/config/env.js`; `backend/lib/auth.js`; `backend/modules/auth/auth.routes.js` | MFA policy config/login/authorization | `MFA_REQUIRED_FOR_PRIVILEGED` and the stored policy were not enforced for privileged users without MFA. | Fixed: login routes users into enrollment, and HR/Admin endpoints reject privileged access until MFA is enrolled and verified. |
 | 3 | LOW | `backend/modules/auth/auth.routes.js` | Registration existing-account response | Registration responses distinguish an existing email from a new address, permitting account/email enumeration. | Open: changing this requires an anti-enumeration registration flow that preserves verification UX. |

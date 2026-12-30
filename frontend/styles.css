@@ -2202,6 +2202,8 @@ textarea {
 
 .brand-crop-stage-circle {
   border-radius: 50%;
+  background: #fff;
+  background-image: none;
 }
 
 .brand-crop-stage-circle .brand-crop-guide {

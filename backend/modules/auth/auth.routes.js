@@ -513,7 +513,7 @@ router.get('/me', requireAuth, async (req, res) => {
   let applications = [];
   if (req.user.verified) {
     applications = await getCollection('applications')
-      .find({ userId: req.user.id }, { projection: { storedFileName: 0, internalNotes: 0, _id: 0 } })
+      .find({ userId: req.user.id }, { projection: { storedFileName: 0, photoFileName: 0, internalNotes: 0, _id: 0 } })
       .sort({ submittedAt: -1 })
       .toArray();
   }

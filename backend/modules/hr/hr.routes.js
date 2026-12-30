@@ -91,7 +91,7 @@ router.get('/applications', async (req, res) => {
     ),
     appsCol.countDocuments(filter),
     appsCol
-      .find(filter, { projection: { storedFileName: 0, extraAttachments: 0, _id: 0 } })
+      .find(filter, { projection: { storedFileName: 0, photoFileName: 0, extraAttachments: 0, _id: 0 } })
       .sort({ submittedAt: -1 })
       .skip(skip)
       .limit(limit)
@@ -124,15 +124,16 @@ router.get('/applications', async (req, res) => {
 });
 
 router.get('/applications/:refId', async (req, res) => {
-  const rec = await getCollection('applications').findOne(
+  const record = await getCollection('applications').findOne(
     { refId: req.params.refId },
     { projection: { storedFileName: 0, _id: 0 } }
   );
-  if (!rec) return res.status(404).json({ error: 'Application not found.' });
-  if (!assertRoleScope(req, rec.positionId)) {
+  if (!record) return res.status(404).json({ error: 'Application not found.' });
+  if (!assertRoleScope(req, record.positionId)) {
     return res.status(403).json({ error: 'Access denied. You are not assigned to this recruitment.' });
   }
-  res.json({ application: rec });
+  const { photoFileName, ...application } = record;
+  res.json({ application: { ...application, hasApplicantPhoto: Boolean(photoFileName) } });
 });
 
 router.patch('/applications/:refId', async (req, res) => {
@@ -194,7 +195,8 @@ router.patch('/applications/:refId', async (req, res) => {
   });
 
   const updated = await appsCol.findOne({ refId: req.params.refId }, { projection: { storedFileName: 0, _id: 0 } });
-  res.json({ application: updated });
+  const { photoFileName, ...safeUpdated } = updated;
+  res.json({ application: { ...safeUpdated, hasApplicantPhoto: Boolean(photoFileName) } });
 });
 
 /**
@@ -336,6 +338,7 @@ router.delete('/applications/:refId', requireAdmin, async (req, res) => {
   await invalidateCacheByPattern(`${CACHE_PREFIX}hr-aggregate:*`);
 
   if (removed.storedFileName) deleteStoredFile(removed.storedFileName);
+  if (removed.photoFileName) deleteStoredFile(removed.photoFileName);
   if (Array.isArray(removed.extraAttachments)) {
     removed.extraAttachments.forEach((a) => deleteStoredFile(a.storedFileName));
   }
@@ -364,7 +367,7 @@ router.get('/export.csv', async (req, res) => {
   const maxRows = Math.min(5000, Math.max(1, Number.parseInt(req.query.limit || '2000', 10) || 2000));
 
   const applications = await getCollection('applications')
-    .find(filter, { projection: { storedFileName: 0, internalNotes: 0, _id: 0 } })
+    .find(filter, { projection: { storedFileName: 0, photoFileName: 0, internalNotes: 0, _id: 0 } })
     .sort({ submittedAt: -1 })
     .limit(maxRows)
     .toArray();
