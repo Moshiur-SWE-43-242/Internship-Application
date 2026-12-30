@@ -11,10 +11,24 @@
 # Installed dependencies and local tooling state.
 /node_modules/
 /.vscode/
+/.idea/
+
+# Local modernization runtime state and generated hook tooling.
+/.github/modernize/.runtime/
+
+# Test output, caches, and temporary files.
+.cache/
+coverage/
+.nyc_output/
+*.tmp
 
 # Operating-system and debug files.
 .DS_Store
 Thumbs.db
+Desktop.ini
+*.swp
+*.swo
+*.log
 npm-debug.log*
 yarn-debug.log*
 pnpm-debug.log*

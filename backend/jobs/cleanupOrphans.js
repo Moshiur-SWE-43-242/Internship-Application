@@ -18,6 +18,7 @@ async function main() {
   const referenced = new Set();
   for (const app of apps) {
     if (app.storedFileName) referenced.add(app.storedFileName);
+    if (app.photoFileName) referenced.add(app.photoFileName);
     if (Array.isArray(app.extraAttachments)) {
       app.extraAttachments.forEach((a) => a.storedFileName && referenced.add(a.storedFileName));
     }

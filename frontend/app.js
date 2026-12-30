@@ -10,6 +10,7 @@
 
   const DRAFT_KEY = 'msd_v2_draft';
   const MAX_PDF_MB = 10;
+  const MAX_APPLICANT_PHOTO_MB = 5;
 
   const ROLE_ICONS = {
     frontend: `<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="16 18 22 12 16 6"/><polyline points="8 6 2 12 8 18"/></svg>`,
@@ -108,6 +109,7 @@
     declarations: DECLARATIONS.map(() => false),
     comments: '',
     cvFile: null,
+    applicantPhoto: null,
     submittedReceipt: null,
     // HR Dashboard
     hrFilters: { search: '', role: '', status: '', academicSystem: '', minScore: '', maxScore: '', page: 1 },
@@ -465,7 +467,9 @@
       const zoomInput = document.querySelector('[data-crop-zoom]');
       const zoomValue = document.querySelector('[data-crop-zoom-value]');
       const saveButton = document.querySelector('[data-crop-save]');
-      const baseScale = () => Math.max(stage.clientWidth / image.naturalWidth, stage.clientHeight / image.naturalHeight);
+      const baseScale = () => circular
+        ? Math.min(stage.clientWidth / image.naturalWidth, stage.clientHeight / image.naturalHeight)
+        : Math.max(stage.clientWidth / image.naturalWidth, stage.clientHeight / image.naturalHeight);
       let zoom = 1;
       let offsetX = 0;
       let offsetY = 0;
@@ -480,8 +484,12 @@
           offsetX = (stageWidth - imageWidth) / 2;
           offsetY = (stageHeight - imageHeight) / 2;
         }
-        offsetX = Math.min(0, Math.max(stageWidth - imageWidth, offsetX));
-        offsetY = Math.min(0, Math.max(stageHeight - imageHeight, offsetY));
+        const minX = Math.min(0, stageWidth - imageWidth);
+        const maxX = Math.max(0, stageWidth - imageWidth);
+        const minY = Math.min(0, stageHeight - imageHeight);
+        const maxY = Math.max(0, stageHeight - imageHeight);
+        offsetX = Math.min(maxX, Math.max(minX, offsetX));
+        offsetY = Math.min(maxY, Math.max(minY, offsetY));
         preview.style.width = `${imageWidth}px`;
         preview.style.height = `${imageHeight}px`;
         preview.style.left = `${offsetX}px`;
@@ -535,8 +543,6 @@
         saveButton.textContent = 'Preparing image...';
         try {
           const scale = baseScale() * zoom;
-          const sourceX = -offsetX / scale;
-          const sourceY = -offsetY / scale;
           const sourceWidth = stage.clientWidth / scale;
           const sourceHeight = stage.clientHeight / scale;
           const outputScale = Math.min(1600 / Math.max(sourceWidth, sourceHeight), 1);
@@ -545,7 +551,17 @@
           canvas.height = Math.max(1, Math.round(sourceHeight * outputScale));
           const context = canvas.getContext('2d');
           if (!context) throw new Error('Image editing is unavailable in this browser.');
-          context.drawImage(image, sourceX, sourceY, sourceWidth, sourceHeight, 0, 0, canvas.width, canvas.height);
+          if (circular) {
+            context.fillStyle = '#fff';
+            context.fillRect(0, 0, canvas.width, canvas.height);
+          }
+          context.drawImage(
+            image,
+            (offsetX / scale) * outputScale,
+            (offsetY / scale) * outputScale,
+            image.naturalWidth * outputScale,
+            image.naturalHeight * outputScale
+          );
           const mimeType = file.type === 'image/png' ? 'image/png' : 'image/jpeg';
           const blob = await new Promise((resolve, reject) => canvas.toBlob((result) => {
             if (result) resolve(result);
@@ -772,7 +788,7 @@
         <div class="steps-glass-grid">
           <div class="step-glass-card"><span class="step-glass-num">1</span><h3>Create Account &amp; Verify</h3><p>Register and enter the 6-digit verification code sent to your email (valid for 5 minutes).</p></div>
           <div class="step-glass-card"><span class="step-glass-num">2</span><h3>Select Your Track</h3><p>Pick your preferred role and unlock its tailored technical or creative assessment questions.</p></div>
-          <div class="step-glass-card"><span class="step-glass-num">3</span><h3>Submit Profile &amp; CV</h3><p>Share your Dual/Tri semester details, availability, declarations, and upload a PDF CV (max 10 MB).</p></div>
+          <div class="step-glass-card"><span class="step-glass-num">3</span><h3>Submit Profile &amp; Documents</h3><p>Share your Dual/Tri semester details, availability, declarations, a PDF CV (max 10 MB), and one recent formal photograph.</p></div>
           <div class="step-glass-card"><span class="step-glass-num">4</span><h3>Review &amp; Next Steps</h3><p>Receive an instant confirmation email with your Reference ID and full role requirements.</p></div>
         </div>
       </section>
@@ -1143,7 +1159,7 @@
     } else if (state.step === 4) {
       eyebrow = 'Section 5 of 5 • Final Step';
       title = 'CV Upload & Declaration';
-      desc = `Upload your updated PDF CV (max ${MAX_PDF_MB} MB) and confirm all 5 declarations to submit.`;
+      desc = `Upload your updated PDF CV (max ${MAX_PDF_MB} MB), one recent formal photograph, and confirm all 5 declarations to submit.`;
       const checkedCount = state.declarations.filter(Boolean).length;
       body = `
         <div class="field-grid">
@@ -1154,10 +1170,17 @@
               <input type="file" id="cv-file-input" accept=".pdf,application/pdf" />
               <div style="font-size:1.8rem;margin-bottom:4px;">📄</div>
               <strong style="color:#091530;">Drag &amp; drop your PDF here, or click to browse</strong>
-              <p class="field-help" style="margin-top:4px;">Magic-byte &amp; security scanned server-side</p>
+              <p class="field-help" style="margin-top:4px;">Security scanned server-side; losslessly compressed for storage when this reduces file size</p>
             </div>
             ${state.cvFile ? `<div class="file-preview"><div><strong>${esc(state.cvFile.name)}</strong> <span class="badge badge-open">${formatBytes(state.cvFile.size)}</span></div><button type="button" class="btn btn-danger btn-sm" id="remove-cv-btn">Remove</button></div>` : ''}
             <span class="field-error"></span>
+          </div>
+          <div class="field-group field-full" data-field="applicantPhoto">
+            <label class="field-label" for="applicant-photo-input">Upload one recent formal photograph <span class="req">*</span></label>
+            <p class="field-help">Accepted formats: JPEG or PNG • Maximum size: ${MAX_APPLICANT_PHOTO_MB} MB</p>
+            <input id="applicant-photo-input" type="file" accept=".jpg,.jpeg,.png,image/jpeg,image/png" class="input" />
+            ${state.applicantPhoto ? `<div class="file-preview"><div><strong>${esc(state.applicantPhoto.name)}</strong> <span class="badge badge-open">${formatBytes(state.applicantPhoto.size)}</span></div><button type="button" class="btn btn-danger btn-sm" id="remove-applicant-photo-btn">Remove</button></div>` : ''}
+            <span class="field-error" role="alert"></span>
           </div>
           <div class="field-group field-full" data-field="declarations">
             <div class="decl-box">
@@ -1296,6 +1319,14 @@
       uz.addEventListener('drop', (e) => { if (e.dataTransfer?.files?.[0]) acceptCv(form, e.dataTransfer.files[0]); });
     }
     document.getElementById('remove-cv-btn')?.addEventListener('click', () => { state.cvFile = null; renderApplyView(); });
+    document.getElementById('applicant-photo-input')?.addEventListener('change', (event) => {
+      const file = event.target.files?.[0];
+      if (file) acceptApplicantPhoto(form, file);
+    });
+    document.getElementById('remove-applicant-photo-btn')?.addEventListener('click', () => {
+      state.applicantPhoto = null;
+      renderApplyView();
+    });
     document.getElementById('btn-prev')?.addEventListener('click', () => { state.step = Math.max(0, state.step - 1); saveDraft(); renderApplyView(); });
     document.getElementById('btn-clear')?.addEventListener('click', () => { if (confirm('Clear draft and reset the form?')) { resetDraft(); renderApplyView(); } });
 
@@ -1318,6 +1349,19 @@
     if (file.size > MAX_PDF_MB * 1024 * 1024) return setErr(form, 'cvFile', `Maximum file size is ${MAX_PDF_MB} MB.`);
     state.cvFile = file;
     clearErr(form, 'cvFile');
+    renderApplyView();
+    showToast(`Attached ${file.name}`);
+  }
+
+  function acceptApplicantPhoto(form, file) {
+    if (!/\.(?:jpe?g|png)$/i.test(file.name) || !['image/jpeg', 'image/png'].includes(file.type)) {
+      return setErr(form, 'applicantPhoto', 'Choose a JPEG or PNG photograph.');
+    }
+    if (file.size > MAX_APPLICANT_PHOTO_MB * 1024 * 1024) {
+      return setErr(form, 'applicantPhoto', `Maximum photo size is ${MAX_APPLICANT_PHOTO_MB} MB.`);
+    }
+    state.applicantPhoto = file;
+    clearErr(form, 'applicantPhoto');
     renderApplyView();
     showToast(`Attached ${file.name}`);
   }
@@ -1391,6 +1435,7 @@
     if (state.step === 4) {
       let ok = true;
       if (!state.cvFile) { setErr(form, 'cvFile', `Please upload your PDF CV/Resume (max ${MAX_PDF_MB} MB).`); ok = false; }
+      if (!state.applicantPhoto) { setErr(form, 'applicantPhoto', 'Please upload one recent formal photograph.'); ok = false; }
       if (!state.declarations.every(Boolean)) { setErr(form, 'declarations', 'Please confirm all 5 declaration statements.'); ok = false; }
       return ok;
     }
@@ -1427,6 +1472,7 @@
 
     const fd = new FormData();
     fd.append('cv', state.cvFile);
+    fd.append('applicantPhoto', state.applicantPhoto);
     Object.entries(state.extraFiles).forEach(([fieldId, file]) => fd.append(fieldId, file));
     fd.append('payload', JSON.stringify({
       positionId: state.roleId,
@@ -1869,7 +1915,7 @@
             </div>
           </div>
           ${applications.length
-            ? `<div class="table-card"><table class="data-table"><thead><tr><th>Ref ID</th><th>Position</th><th>Academic Info</th><th>CV</th><th>Status</th><th>Submitted</th></tr></thead><tbody>${applications.map((a) => `<tr><td><strong>${esc(a.refId)}</strong></td><td><strong>${esc(a.positionTitle)}</strong> <span class="badge badge-indigo">v${esc(a.formVersion || 1)}</span></td><td>${esc(a.academicSystem === 'tri' ? 'Tri' : 'Dual')} • ${esc(a.studyYear)} ${esc(a.semester)}</td><td><a href="/api/applications/${encodeURIComponent(a.refId)}/cv" rel="noopener">Download PDF</a></td><td><span class="badge ${statusBadge(a.status)}">${esc(a.status)}</span></td><td>${esc(new Date(a.submittedAt).toLocaleDateString())}</td></tr>`).join('')}</tbody></table></div>`
+            ? `<div class="table-card"><table class="data-table"><thead><tr><th>Ref ID</th><th>Position</th><th>Academic Info</th><th>CV</th><th>Photo</th><th>Status</th><th>Submitted</th></tr></thead><tbody>${applications.map((a) => `<tr><td><strong>${esc(a.refId)}</strong></td><td><strong>${esc(a.positionTitle)}</strong> <span class="badge badge-indigo">v${esc(a.formVersion || 1)}</span></td><td>${esc(a.academicSystem === 'tri' ? 'Tri' : 'Dual')} • ${esc(a.studyYear)} ${esc(a.semester)}</td><td><a href="/api/applications/${encodeURIComponent(a.refId)}/cv" rel="noopener">Download PDF</a></td><td>${a.hasApplicantPhoto ? `<a href="/api/applications/${encodeURIComponent(a.refId)}/photo" target="_blank" rel="noopener">View photo</a>` : '—'}</td><td><span class="badge ${statusBadge(a.status)}">${esc(a.status)}</span></td><td>${esc(new Date(a.submittedAt).toLocaleDateString())}</td></tr>`).join('')}</tbody></table></div>`
             : `<div class="card"><div class="empty-state">You have not submitted any application yet.</div></div>`}
         </div>`;
       document.getElementById('my-apply-new').addEventListener('click', () => { resetDraft(); navigate('apply'); });
@@ -1986,6 +2032,7 @@
       safeUrl(a.githubUrl) ? `<a href="${safeHrefAttr(a.githubUrl)}" target="_blank" rel="noopener noreferrer" class="badge badge-slate">GitHub ↗</a>` : '',
       safeUrl(a.portfolioUrl) ? `<a href="${safeHrefAttr(a.portfolioUrl)}" target="_blank" rel="noopener noreferrer" class="badge badge-indigo">Portfolio ↗</a>` : '',
       `<a href="/api/applications/${encodeURIComponent(a.refId)}/cv" rel="noopener" class="badge badge-cyan">Download PDF CV ↓</a>`,
+      a.hasApplicantPhoto ? `<a href="/api/applications/${encodeURIComponent(a.refId)}/photo" target="_blank" rel="noopener" class="badge badge-cyan">View applicant photo ↗</a>` : '',
     ].filter(Boolean).join(' ');
 
     const historyHtml = (a.statusHistory || []).slice().reverse().map((h) => `<li style="font-size:0.82rem;margin-bottom:4px;"><strong>${esc(h.from || 'Start')} → ${esc(h.to)}</strong> by ${esc(h.byName)} <span style="color:#64748b;">(${esc(new Date(h.at).toLocaleString())})</span>${h.reason ? ` — ${esc(h.reason)}` : ''}</li>`).join('');

@@ -6,7 +6,7 @@
 ## Summary
 
 | Area | Status | Evidence |
-|---|---|---|
+| --- | --- | --- |
 | Isolated app startup | PASS | Temporary MongoDB Memory Server replica set; `/api/health` returned 200 |
 | Syntax | PASS | `npm run check` |
 | Automated suite | PASS | `npm test`: 29 passed, 0 failed |

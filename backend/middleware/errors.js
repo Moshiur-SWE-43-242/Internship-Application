@@ -17,14 +17,17 @@ function errorHandler(err, req, res, next) {
     return res.status(413).json({ error: 'Request payload is too large.' });
   }
   if (err instanceof multer.MulterError) {
+    const pdfLimitMb = Math.ceil((Number(process.env.MAX_PDF_BYTES) || 10 * 1024 * 1024) / (1024 * 1024));
     const msg = err.code === 'LIMIT_FILE_SIZE'
-      ? 'The PDF file must be 10 MB or smaller.'
+      ? err.field === 'applicantPhoto'
+        ? 'Applicant photo must be 5 MB or smaller.'
+        : `The PDF file must be ${pdfLimitMb} MB or smaller.`
       : err.code === 'LIMIT_FILE_COUNT'
-        ? 'Only 1 file is allowed per upload field.'
+        ? 'Too many files were attached to this application.'
         : 'The uploaded file could not be accepted.';
     return res.status(400).json({ error: msg });
   }
-  if (err && err.message === 'Only PDF files (.pdf) are accepted.') {
+  if (err && ['Only PDF files (.pdf) are accepted.', 'Applicant photo must be a JPEG or PNG image.'].includes(err.message)) {
     return res.status(400).json({ error: err.message });
   }
   if (err && err.code === 11000) {

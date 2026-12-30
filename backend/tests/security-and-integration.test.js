@@ -31,6 +31,7 @@ const { encryptSecret, decryptSecret, isEncryptedEnvelope } = require('../lib/cr
 const { sanitizeCsvValue, buildCsvRow } = require('../lib/csv');
 const { validateStrongPassword, evaluateCondition, validateDynamicAnswers, hasUnsafeMongoKey } = require('../lib/validators');
 const { verifyPdfMagicBytes, checkPdfDangerousTokens } = require('../lib/malwareScanner');
+const { compressPdfIfSmaller } = require('../lib/storage');
 const { buildOtpEmail, sendMailDirect } = require('../lib/mailer');
 const { createApp } = require('../app');
 
@@ -39,6 +40,18 @@ let app;
 
 function makePdfBuffer(extra = '') {
   return Buffer.from(`%PDF-1.4\n1 0 obj << /Type /Catalog >> endobj\n${extra}\n%%EOF\n`, 'ascii');
+}
+
+function makePngBuffer() {
+  const buffer = Buffer.alloc(45);
+  Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]).copy(buffer, 0);
+  buffer.writeUInt32BE(13, 8);
+  buffer.write('IHDR', 12, 'ascii');
+  buffer.writeUInt32BE(1, 16);
+  buffer.writeUInt32BE(1, 20);
+  buffer.writeUInt32BE(0, 33);
+  buffer.write('IEND', 37, 'ascii');
+  return buffer;
 }
 
 function getCookieMap(setCookieHeaders = []) {
@@ -331,7 +344,8 @@ test('Integration: Admin login (legacy scrypt -> Argon2id), encrypted SMTP, HR s
   // Seed two applications directly (one frontend by Alice, one backend by Bob)
   const storedFePdf = 'cv_test_fe.pdf';
   const storedBePdf = 'cv_test_be.pdf';
-  fs.writeFileSync(path.join(tempUploadsDir, storedFePdf), makePdfBuffer());
+  const alicePdf = makePdfBuffer('0'.repeat(100000));
+  fs.writeFileSync(path.join(tempUploadsDir, storedFePdf), alicePdf);
   fs.writeFileSync(path.join(tempUploadsDir, storedBePdf), makePdfBuffer());
 
   await getCollection('applications').insertMany([
@@ -356,6 +370,12 @@ test('Integration: Admin login (legacy scrypt -> Argon2id), encrypted SMTP, HR s
       statusHistory: [], internalNotes: [], interviews: [],
     },
   ]);
+  const compressedAlicePdf = await compressPdfIfSmaller(path.join(tempUploadsDir, storedFePdf));
+  assert.equal(compressedAlicePdf.compressed, true);
+  await getCollection('applications').updateOne(
+    { refId: 'MSD-2026-FE0001' },
+    { $set: { storedFileName: compressedAlicePdf.fileName } }
+  );
 
   // Compound unique index prevents duplicate application for same (userId, positionId)
   await assert.rejects(
@@ -365,7 +385,22 @@ test('Integration: Admin login (legacy scrypt -> Argon2id), encrypted SMTP, HR s
 
   // Applicant IDOR check: Alice cannot download Bob's CV
   assert.equal((await alice.agent.get('/api/applications/MSD-2026-BE0001/cv')).status, 403);
-  assert.equal((await alice.agent.get('/api/applications/MSD-2026-FE0001/cv')).status, 200);
+  const aliceCv = await alice.agent.get('/api/applications/MSD-2026-FE0001/cv');
+  assert.equal(aliceCv.status, 200);
+  assert.deepEqual(aliceCv.body, alicePdf);
+  const photoFileName = 'photo_test.png';
+  fs.writeFileSync(path.join(tempUploadsDir, photoFileName), makePngBuffer());
+  await getCollection('applications').updateOne(
+    { refId: 'MSD-2026-FE0001' },
+    { $set: { photoFileName, photoMimeType: 'image/png' } }
+  );
+  assert.equal((await request(app).get('/api/applications/MSD-2026-FE0001/photo')).status, 401);
+  assert.equal((await alice.agent.get('/api/applications/MSD-2026-FE0001/photo')).status, 200);
+  const aliceApplications = await alice.agent.get('/api/applications/mine');
+  assert.equal(aliceApplications.body.applications[0].hasApplicantPhoto, true);
+  assert.equal(aliceApplications.body.applications[0].photoFileName, undefined);
+  const bob = await loginAs('bob@test.local', 'User@Strong2026!');
+  assert.equal((await bob.agent.get('/api/applications/MSD-2026-FE0001/photo')).status, 403);
 
   // CRITICAL HR ASSIGNMENT SCOPING CHECKS
   const hr = await loginAs('hr-fe@test.local', 'User@Strong2026!');
@@ -384,6 +419,11 @@ test('Integration: Admin login (legacy scrypt -> Argon2id), encrypted SMTP, HR s
   assert.equal((await hr.agent.get('/api/applications/MSD-2026-BE0001/cv')).status, 403);
   // HR CAN download Alice's assigned frontend CV
   assert.equal((await hr.agent.get('/api/applications/MSD-2026-FE0001/cv')).status, 200);
+  assert.equal((await hr.agent.get('/api/applications/MSD-2026-FE0001/photo')).status, 200);
+  assert.equal((await hr.agent.get('/api/applications/MSD-2026-BE0001/photo')).status, 403);
+  const hrApplication = await hr.agent.get('/api/hr/applications/MSD-2026-FE0001');
+  assert.equal(hrApplication.body.application.hasApplicantPhoto, true);
+  assert.equal(hrApplication.body.application.photoFileName, undefined);
   // HR CSV export only contains frontend & neutralizes formula injection!
   const csvRes = await hr.agent.get('/api/hr/export.csv');
   assert.equal(csvRes.status, 200);
