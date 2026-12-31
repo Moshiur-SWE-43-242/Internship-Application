@@ -5,7 +5,7 @@ Full-stack, full-screen recruitment web application built with **Node.js, Expres
 ## Key Features
 
 - **Full-Screen Corporate UI:** Full-screen recruitment portal with M-Square Devs branding.
-- **About & Role Specifications:** Company information and clickable specifications for all five internship roles.
+- **About & Role Specifications:** Company information and clickable specifications for recruitment positions.
 - **About Section CMS:** Admin-managed leadership profiles, four department groups, member profiles, reviews, and interview board entries with explicit publication controls.
 - **Contact:** Official contact in About; support email in the footer.
 - **Dual-Semester Academic Logic:** 1–8 semesters across 1–4 years.
@@ -17,6 +17,7 @@ Full-stack, full-screen recruitment web application built with **Node.js, Expres
 - **Applicant Photo:** Requires one recent JPEG/PNG formal photograph alongside the CV; applicant and assigned HR/Admin access is protected.
 - **CV Storage Optimization:** Losslessly gzip-compresses a CV only when the stored result is smaller and transparently serves the original PDF bytes on download.
 - **Role-Based Access:** Applicants manage applications; Admin grants HR access and controls roles and settings.
+- **Custom Positions & Forms:** Admin can add draft positions and build their application questions with the Dynamic Form Builder.
 
 ## Project Structure
 
@@ -62,9 +63,9 @@ SMTP must be configured before a new account can be registered or an application
 
 ## About Section Management
 
-Administrators can manage About content from **Admin Panel → About Section**. The CMS provides fixed Chairman and Vice Chairman profiles, four department slots, department members, customer reviews, and interview-board profiles. Changes remain private until published; the public About page only receives published records, and unpublished leadership portraits are not publicly served. Leadership messages continue to use the existing Site Settings fields.
+Administrators can manage About content from **Admin Panel → About Section**. The CMS provides fixed Chairman and Vice Chairman slots with editable names, designations, and messages, plus four department slots, department members, customer reviews, and interview-board profiles. Changes remain private until published; the public About page only receives published records, and unpublished leadership portraits are not publicly served. Leadership messages stay synchronized with the existing Site Settings fields.
 
-Department/member and review/interview entries support ordering, drafts, publishing, unpublishing, archiving, and confirmed deletion. Content images use the existing validated branding-image storage and browser crop editor. Uploads and edits are admin-only, publication changes are audited, and public About cache entries are invalidated after writes. The JSON endpoints are `GET /api/admin/about`, CRUD routes under `/api/admin/about`, image upload at `POST /api/admin/about/images`, and `GET /api/public/about`.
+Department/member and review/interview entries support ordering, drafts, publishing, unpublishing, archiving, and confirmed deletion. Content images use validated MongoDB-backed branding-image storage and the browser crop editor, so brand and About images survive application restarts without relying on ephemeral upload disks. Uploads and edits are admin-only, publication changes are audited, and public About cache entries are invalidated after writes. The JSON endpoints are `GET /api/admin/about`, CRUD routes under `/api/admin/about`, image upload at `POST /api/admin/about/images`, and `GET /api/public/about`.
 
 ## Production Deployment
 
@@ -75,7 +76,7 @@ Department/member and review/interview entries support ordering, drafts, publish
 - Configure SMTP in the Admin Panel and send a test email before opening registration. SMTP settings saved there are stored in MongoDB; restrict database access and backups accordingly.
 - Monitor `GET /api/health` as the readiness endpoint. It returns `503` when MongoDB is unavailable.
 - The built-in account rate limit uses in-process storage. Configure a shared rate-limit store before running multiple application replicas.
-- Persist `data/uploads` on durable private storage and back it up, or replace local disk uploads with a private object store before using multiple application instances. Keep uploaded CV access behind the authenticated application routes.
+- Persist `data/uploads` on durable private storage for CVs and applicant photos, and back it up. Brand and About images are stored in MongoDB. Keep uploaded CV access behind the authenticated application routes.
 - Use a process manager or hosting platform to restart failed instances, and take verified MongoDB and uploaded-file backups before production rollout.
 - See [DEPLOYMENT_GUIDE.md](./DEPLOYMENT_GUIDE.md) for cache integration testing, Redis outage guidance, key-preservation/rotation limits, and multi-instance storage constraints.
 

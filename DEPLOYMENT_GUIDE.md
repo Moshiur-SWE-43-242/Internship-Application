@@ -112,7 +112,7 @@ The cleanup job also scans the branding directory for image files older than one
 ## 10. Applicant Uploads
 - Application submissions require a PDF CV (max `MAX_PDF_BYTES`, default 10 MB) and one recent JPEG/PNG formal photo (max 5 MB).
 - CVs are scanned before storage optimization. The server applies built-in lossless gzip only when it produces a smaller file; downloads are transparently decompressed back to the original PDF. PDFs that are already compressed remain unchanged.
-- CVs and applicant photos are stored on private local/shared filesystem storage, not in MongoDB. Back up `data/uploads` with MongoDB and apply the existing private-storage access controls.
+- CVs and applicant photos are stored on private local/shared filesystem storage, not in MongoDB. Brand and About images are stored in MongoDB. Back up `data/uploads` with MongoDB and apply the existing private-storage access controls.
 
 ## 11. Monitoring & Operations
 
@@ -124,6 +124,6 @@ The cleanup job also scans the branding directory for image files older than one
 ## 12. Multi-instance limitations
 
 - MongoDB-backed sessions and Redis rate limits/cache invalidation can be shared across instances when configured against the same services.
-- `data/uploads` is local filesystem storage. Every replica must use the same private durable shared filesystem path (configured through `UPLOAD_DIR`) or the app must be migrated to a private object-storage adapter before scaling horizontally. The repository does not automatically migrate existing files; back them up and plan an explicit migration.
+- CV and applicant-photo files in `data/uploads` use local filesystem storage. Every replica must use the same private durable shared filesystem path (configured through `UPLOAD_DIR`) for these files. Brand and About images are stored in MongoDB and are available across replicas.
 - Run orphan cleanup only where it can see the same shared upload directory as all app instances. Avoid running cleanup concurrently with active uploads.
 - BullMQ uses a shared Redis queue; verify only one intended worker process pool is deployed for the queue. Queue job retention is currently count-based, not a complete archival strategy.

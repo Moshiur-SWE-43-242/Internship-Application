@@ -110,8 +110,10 @@ test('About CMS requires admin authorization and leaves leadership unpublished b
   const uploadedPhoto = await csrf(admin.agent, admin.csrfToken, 'post', '/api/admin/brand-assets/chairman')
     .attach('image', makePngBuffer(), { filename: 'chairman.png', contentType: 'image/png' });
   assert.equal(uploadedPhoto.status, 201);
+  app = createApp();
   const preview = await admin.agent.get('/api/admin/about/leadership/chairman/image');
   assert.equal(preview.status, 200);
+  assert.deepEqual(preview.body, makePngBuffer());
   assert.equal(preview.headers['cache-control'], 'no-store');
   assert.equal(preview.headers['x-content-type-options'], 'nosniff');
   const withPhoto = await admin.agent.get('/api/admin/about');
@@ -139,8 +141,10 @@ test('About public view only includes published content and respects ordering an
     ...draftReview.body, status: 'published', displayOrder: 4,
   });
   assert.equal(review.status, 200);
+  app = createApp();
   const publishedImage = await request(app).get(`/api/public/about/images/${uploadedImage.body.image}`);
   assert.equal(publishedImage.status, 200);
+  assert.deepEqual(publishedImage.body, makePngBuffer());
   assert.equal(publishedImage.headers['cache-control'], 'no-store');
   const secondReview = await csrf(agent, csrfToken, 'post', '/api/admin/about/reviews', {
     name: 'Earlier Person', designation: 'Reviewer', text: 'Published review', status: 'published', displayOrder: 2,
@@ -195,10 +199,22 @@ test('About public view only includes published content and respects ordering an
 
   const leader = await csrf(agent, csrfToken, 'put', '/api/admin/about/leadership/chairman', { status: 'published' });
   assert.equal(leader.status, 200);
+  const updatedLeader = await csrf(agent, csrfToken, 'put', '/api/admin/about/leadership/chairman', {
+    name: 'Updated Chairman',
+    designation: 'Managing Director',
+    message: 'A new leadership profile message.',
+  });
+  assert.equal(updatedLeader.status, 200);
+  assert.equal(updatedLeader.body.status, 'published');
   const withLeader = (await request(app).get('/api/public/about')).body;
   assert.deepEqual(withLeader.leadership.map((entry) => [entry.name, entry.designation]), [
-    ['Md Moshiur Rahaman Riat', 'Chairman & CEO'],
+    ['Updated Chairman', 'Managing Director'],
   ]);
+  assert.equal(withLeader.leadership[0].message, 'A new leadership profile message.');
+  const adminLeader = (await agent.get('/api/admin/about')).body.leadership.find((entry) => entry.slot === 'chairman');
+  assert.equal(adminLeader.name, 'Updated Chairman');
+  assert.equal(adminLeader.designation, 'Managing Director');
+  assert.equal(adminLeader.message, 'A new leadership profile message.');
   assert.equal(withLeader.leadership[0].imageUrl, '/api/brand-assets/chairman');
   assert.equal((await request(app).get('/api/brand-assets/chairman')).status, 200);
   assert.equal((await request(app).get('/api/brand-assets/viceChairman')).status, 404);
@@ -214,6 +230,10 @@ test('About public view only includes published content and respects ordering an
     name: 'Bad', designation: 'Reviewer', text: 'Invalid', status: 'active',
   });
   assert.equal(invalidStatus.status, 400);
+  const invalidLeaderName = await csrf(agent, csrfToken, 'put', '/api/admin/about/leadership/chairman', {
+    name: '   ',
+  });
+  assert.equal(invalidLeaderName.status, 400);
   const missingRequiredText = await csrf(agent, csrfToken, 'post', '/api/admin/about/reviews', {
     name: 'Bad', designation: 'Reviewer', text: '',
   });

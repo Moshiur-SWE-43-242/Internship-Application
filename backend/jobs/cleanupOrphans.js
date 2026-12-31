@@ -43,6 +43,17 @@ async function main() {
     ...aboutImages,
   ]);
   let orphanBrandCount = 0;
+  const storedBrandAssets = await getCollection('brandAssets')
+    .find({ createdAt: { $lt: new Date(Date.now() - 60 * 60 * 1000) } }, { projection: { _id: 1 } })
+    .toArray();
+  for (const asset of storedBrandAssets) {
+    if (referencedBrandImages.has(asset._id)) continue;
+    orphanBrandCount += 1;
+    if (!dryRun) {
+      await removeBrandAsset(asset._id);
+      logger.info('Removed orphaned brand image', { file: asset._id });
+    }
+  }
   if (fs.existsSync(BRAND_ASSET_DIR)) {
     for (const name of fs.readdirSync(BRAND_ASSET_DIR)) {
       const filePath = getBrandAssetPath(name);

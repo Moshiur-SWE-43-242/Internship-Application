@@ -1,5 +1,6 @@
 'use strict';
 
+const crypto = require('crypto');
 const express = require('express');
 const multer = require('multer');
 const logger = require('../../lib/logger');
@@ -26,7 +27,7 @@ const {
 } = require('../../lib/auth');
 const { isSmtpConfigured, sendMailDirect, buildNotificationEmail, sendMail } = require('../../lib/mailer');
 const { CACHE_PREFIX, getCacheStats, invalidateCacheByPattern } = require('../../lib/cache');
-const { isValidEmail, CAMPAIGN_STATUSES, stripUnsafeText } = require('../../lib/validators');
+const { z, isValidEmail, CAMPAIGN_STATUSES, stripUnsafeText } = require('../../lib/validators');
 const { logAudit } = require('../audit/audit.service');
 
 const router = express.Router();
@@ -419,6 +420,87 @@ router.put('/settings', async (req, res) => {
 // ---------------------------------------------------------------------------
 // Recruitment Campaign & Role Management
 // ---------------------------------------------------------------------------
+router.get('/roles', async (_req, res) => {
+  const roles = await getCollection('roles')
+    .find({}, { projection: { _id: 0 } })
+    .sort({ sortOrder: 1 })
+    .toArray();
+  res.json({
+    roles: roles.map((role) => ({
+      ...role,
+      ...computeEffectiveRoleState(role),
+    })),
+  });
+});
+
+const createRoleSchema = z.object({
+  title: z.string().trim().min(1).max(160),
+  sectionCode: z.string().trim().min(1).max(12).regex(/^[A-Za-z0-9_-]+$/),
+  shortDesc: z.string().trim().max(500).optional().default(''),
+  overview: z.string().trim().max(4000).optional().default(''),
+}).strict();
+
+router.post('/roles', async (req, res) => {
+  const parsed = createRoleSchema.safeParse(req.body);
+  if (!parsed.success) {
+    return res.status(400).json({
+      error: 'Enter a role title and a valid section code (letters, numbers, hyphens, or underscores).',
+    });
+  }
+
+  const roles = getCollection('roles');
+  const sectionCode = parsed.data.sectionCode.toUpperCase();
+  if (await roles.findOne({ sectionCode }, { projection: { _id: 1 } })) {
+    return res.status(409).json({ error: 'That section code is already in use.' });
+  }
+
+  const slug = parsed.data.title.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 48) || 'position';
+  const id = `${slug}-${crypto.randomUUID().slice(0, 8)}`;
+  const [settings, lastRole] = await Promise.all([
+    getSettings(),
+    roles.findOne({}, { projection: { sortOrder: 1 }, sort: { sortOrder: -1 } }),
+  ]);
+  const now = new Date().toISOString();
+  const role = {
+    _id: id,
+    id,
+    sectionCode,
+    title: stripUnsafeText(parsed.data.title, 160),
+    shortDesc: stripUnsafeText(parsed.data.shortDesc, 500),
+    overview: stripUnsafeText(parsed.data.overview, 4000),
+    open: false,
+    status: 'draft',
+    openAt: null,
+    closeAt: null,
+    campaignName: stripUnsafeText(settings.recruitmentTitle || 'Internship Recruitment 2026', 200),
+    activeFormVersion: 1,
+    requirements: [],
+    preferredSkills: [],
+    responsibilities: [],
+    tools: [],
+    outcomes: [],
+    sortOrder: Number.isFinite(lastRole?.sortOrder) ? lastRole.sortOrder + 1 : await roles.countDocuments(),
+    createdAt: now,
+    updatedAt: now,
+  };
+  await roles.insertOne(role);
+  await invalidateCacheByPattern(`${CACHE_PREFIX}public-config:*`);
+  await logAudit({
+    action: 'admin.role_created',
+    targetType: 'role',
+    targetId: role.id,
+    metadata: { sectionCode, status: role.status },
+    req,
+  });
+
+  const { isOpen, effectiveStatus } = computeEffectiveRoleState(role);
+  const { _id, ...safeRole } = role;
+  res.status(201).json({
+    role: { ...safeRole, isOpen, effectiveStatus },
+    message: `${role.title} created as a draft. Add its application questions in Dynamic Form Builder.`,
+  });
+});
+
 router.put('/roles/:id', async (req, res) => {
   const roles = getCollection('roles');
   const role = await roles.findOne({ id: req.params.id }, { projection: { _id: 0 } });
