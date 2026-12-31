@@ -1,7 +1,6 @@
 'use strict';
 
 const crypto = require('crypto');
-const fs = require('fs');
 const express = require('express');
 const multer = require('multer');
 const { z } = require('zod');
@@ -9,6 +8,8 @@ const { getCollection, getSettings } = require('../../lib/db');
 const { requireAdmin } = require('../../lib/auth');
 const { createLimiter } = require('../../lib/rateLimiter');
 const {
+  brandAssetExists,
+  getBrandAsset,
   getBrandAssetPath,
   inspectBrandImage,
   removeBrandAsset,
@@ -127,10 +128,9 @@ function slotOrRespond(slot, res) {
   return Number(slot);
 }
 
-function getConfiguredLeaderPhoto(settings, slot) {
+async function getConfiguredLeaderPhoto(settings, slot) {
   const fileName = settings.brandAssets?.[slot];
-  const filePath = getBrandAssetPath(fileName);
-  return Boolean(filePath && fs.existsSync(filePath));
+  return brandAssetExists(fileName);
 }
 
 async function invalidatePublicAbout() {
@@ -164,8 +164,8 @@ async function getPublishedAbout() {
         id: record.id,
         kind: 'leadership',
         slot: fixed.slot,
-        name: fixed.name,
-        designation: fixed.designation,
+        name: record.name || fixed.name,
+        designation: record.designation || fixed.designation,
         message: record.message || '',
         imageUrl: `/api/brand-assets/${fixed.slot}`,
         status: record.status,
@@ -241,21 +241,21 @@ adminRouter.get('/', async (_req, res) => {
     getSettings(),
   ]);
   const statusBySlot = new Map(docs.filter((doc) => doc.kind === 'leadership').map((doc) => [doc.slot, doc]));
-  const leadership = LEADERS.map((leader) => {
+  const leadership = await Promise.all(LEADERS.map(async (leader) => {
     const record = statusBySlot.get(leader.slot);
     return {
       ...(record || {}),
       id: record?.id || null,
       kind: 'leadership',
       slot: leader.slot,
-      name: leader.name,
-      designation: leader.designation,
+      name: record?.name || leader.name,
+      designation: record?.designation || leader.designation,
       status: record?.status || 'draft',
-      message: settings[leader.messageKey] || '',
+      message: settings[leader.messageKey] ?? record?.message ?? '',
       displayOrder: record?.displayOrder || 0,
-      photoConfigured: getConfiguredLeaderPhoto(settings, leader.slot),
+      photoConfigured: await getConfiguredLeaderPhoto(settings, leader.slot),
     };
-  });
+  }));
   const departments = Array.from({ length: 4 }, (_, index) => {
     const slot = index + 1;
     const record = docs.find((doc) => doc.kind === 'department' && doc.slot === slot);
@@ -290,41 +290,54 @@ adminRouter.put('/leadership/:slot', async (req, res) => {
   const slot = String(req.params.slot);
   const leader = LEADER_BY_SLOT.get(slot);
   if (!leader) return res.status(409).json({ error: 'Unknown leadership slot.' });
-  const schema = z.object({ status: STATUS_SCHEMA }).passthrough();
+  const schema = z.object({
+    status: STATUS_SCHEMA.optional(),
+    name: z.string().trim().min(1).max(160).optional(),
+    designation: z.string().trim().min(1).max(160).optional(),
+    message: z.string().trim().max(2500).optional(),
+  }).passthrough();
   const data = validateBody(schema, req, res);
   if (!data) return;
-  const settings = await getSettings();
-  if (data.status === 'published' && !getConfiguredLeaderPhoto(settings, slot)) {
-    return res.status(409).json({ error: 'Upload the required leadership portrait before publishing this profile.' });
-  }
   const collection = content();
   const existing = await collection.findOne({ kind: 'leadership', slot });
+  const status = data.status || existing?.status || 'draft';
+  const settings = await getSettings();
+  if (data.status === 'published' && !await getConfiguredLeaderPhoto(settings, slot)) {
+    return res.status(409).json({ error: 'Upload the required leadership portrait before publishing this profile.' });
+  }
+  if (data.message !== undefined) {
+    await getCollection('settings').updateOne(
+      { _id: 'site' },
+      { $set: { [leader.messageKey]: data.message } },
+      { upsert: true }
+    );
+  }
   const now = new Date().toISOString();
   const id = existing?.id || crypto.randomUUID();
-  const statusFields = setStatusFields(existing, data.status, now);
+  const statusFields = setStatusFields(existing, status, now);
   const record = {
     ...(existing || {}),
     id,
     kind: 'leadership',
     slot,
-    name: leader.name,
-    designation: leader.designation,
-    message: settings[leader.messageKey] || '',
+    name: data.name ?? existing?.name ?? leader.name,
+    designation: data.designation ?? existing?.designation ?? leader.designation,
+    message: data.message ?? settings[leader.messageKey] ?? existing?.message ?? '',
     displayOrder: existing?.displayOrder || 0,
     ...statusFields,
     createdAt: existing?.createdAt || now,
     updatedAt: now,
   };
   await collection.updateOne({ kind: 'leadership', slot }, { $set: record }, { upsert: true });
-  if (!existing) await safeAudit(req, 'created', 'leadership', slot, { status: data.status });
-  if (existing && existing.status !== data.status && ['published', 'unpublished', 'archived'].includes(data.status)) {
-    await safeAudit(req, data.status, 'leadership', slot, { status: data.status });
+  if (!existing) await safeAudit(req, 'created', 'leadership', slot, { status });
+  if (existing && existing.status !== status && ['published', 'unpublished', 'archived'].includes(status)) {
+    await safeAudit(req, status, 'leadership', slot, { status });
   } else if (existing && existing.status === data.status) {
-    await safeAudit(req, 'updated', 'leadership', slot, { status: data.status });
+    await safeAudit(req, 'updated', 'leadership', slot, { status });
   } else if (existing) {
-    await safeAudit(req, 'updated', 'leadership', slot, { status: data.status });
+    await safeAudit(req, 'updated', 'leadership', slot, { status });
   }
-  if (!existing && data.status === 'published') await safeAudit(req, 'published', 'leadership', slot, { status: data.status });
+  if (!existing && status === 'published') await safeAudit(req, 'published', 'leadership', slot, { status });
   await invalidatePublicAbout();
   res.json(record);
 });
@@ -510,19 +523,17 @@ adminRouter.post('/images', (req, res, next) => {
 });
 
 function sendImage(fileName, req, res, next) {
-  const filePath = getBrandAssetPath(fileName);
-  if (!filePath) return res.status(404).json({ error: 'About image not found.' });
-  res.set({
-    'Cache-Control': 'no-store',
-    'X-Content-Type-Options': 'nosniff',
-    'Content-Disposition': 'inline',
-    'Content-Type': fileName.toLowerCase().endsWith('.png') ? 'image/png' : 'image/jpeg',
-  });
-  res.sendFile(filePath, (error) => {
-    if (!error) return;
-    if ((error.code === 'ENOENT' || error.status === 404) && !res.headersSent) return res.status(404).end();
-    next(error);
-  });
+  if (!getBrandAssetPath(fileName)) return res.status(404).json({ error: 'About image not found.' });
+  return getBrandAsset(fileName).then((asset) => {
+    if (!asset) return res.status(404).json({ error: 'About image not found.' });
+    res.set({
+      'Cache-Control': 'no-store',
+      'X-Content-Type-Options': 'nosniff',
+      'Content-Disposition': 'inline',
+      'Content-Type': asset.mimeType,
+    });
+    return res.send(asset.buffer);
+  }).catch(next);
 }
 
 adminRouter.get('/images/:filename', (req, res, next) => sendImage(req.params.filename, req, res, next));
@@ -544,8 +555,7 @@ publicRouter.get('/images/:filename', async (req, res, next) => {
     }, { projection: { _id: 1 } });
     if (!department) return res.status(404).json({ error: 'About image not found.' });
   }
-  const filePath = getBrandAssetPath(fileName);
-  if (!filePath || !fs.existsSync(filePath)) return res.status(404).json({ error: 'About image not found.' });
+  if (!await brandAssetExists(fileName)) return res.status(404).json({ error: 'About image not found.' });
   return sendImage(fileName, req, res, next);
 });
 

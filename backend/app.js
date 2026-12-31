@@ -10,7 +10,7 @@ const { attachUser, sanitizeUser, mfaRequiredForPrivileged } = require('./lib/au
 const { isSmtpConfigured } = require('./lib/mailer');
 const { isQueueEnabled, getRedisStatus } = require('./lib/queue');
 const { CACHE_PREFIX, configuredTtl, remember } = require('./lib/cache');
-const { BRAND_ASSET_SLOTS, getBrandAssetPath } = require('./lib/brandAssets');
+const { BRAND_ASSET_SLOTS, getBrandAsset, getBrandAssetPath } = require('./lib/brandAssets');
 const { securityHeadersMiddleware } = require('./middleware/security');
 const { getOrIssueCsrfToken, csrfProtection } = require('./middleware/csrf');
 const { sanitizeRequestMiddleware } = require('./middleware/sanitize');
@@ -93,20 +93,28 @@ function createApp() {
     }
 
     const settings = await getSettings();
-    const uploadedPath = getBrandAssetPath(settings.brandAssets?.[slot]);
+    const uploadedName = settings.brandAssets?.[slot];
+    const uploadedAsset = await getBrandAsset(uploadedName);
     const fallbackPath = {
       logo: path.join(PUBLIC_DIR, 'assets', 'logo.jpg'),
       banner: path.join(PUBLIC_DIR, 'assets', 'official-banner.jpg'),
     }[slot];
-    const filePath = uploadedPath || fallbackPath;
-    if (!filePath) return res.status(404).json({ error: 'Brand asset not found.' });
 
     res.set({
       'Cache-Control': 'no-store',
       'X-Content-Type-Options': 'nosniff',
       'Content-Disposition': 'inline',
     });
-    res.sendFile(filePath, (err) => {
+    if (uploadedAsset) {
+      res.type(uploadedAsset.mimeType).send(uploadedAsset.buffer);
+      return;
+    }
+    if (uploadedName && getBrandAssetPath(uploadedName)) {
+      return res.status(404).json({ error: 'Brand asset not found.' });
+    }
+    if (!fallbackPath) return res.status(404).json({ error: 'Brand asset not found.' });
+
+    res.sendFile(fallbackPath, (err) => {
       if (!err) return;
       if (err.code === 'ENOENT' && !res.headersSent) return res.status(404).end();
       next(err);

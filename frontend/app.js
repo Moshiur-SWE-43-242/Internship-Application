@@ -115,6 +115,7 @@
     hrFilters: { search: '', role: '', status: '', academicSystem: '', minScore: '', maxScore: '', page: 1 },
     // Admin Panel
     adminTab: 'overview',
+    adminRoles: [],
     aboutTab: 'leadership',
     selectedAdminRoleId: 'frontend',
     builderRoleId: 'frontend',
@@ -2169,8 +2170,9 @@
         const { users } = await api('/api/admin/users');
         body.innerHTML = `
           <div class="callout callout-info">HR accounts can <strong>only</strong> access recruitment positions explicitly assigned to them below.</div>
-          <div class="table-card"><table class="data-table"><thead><tr><th>Name / Email</th><th>Status</th><th>Role</th><th>HR Assignments</th><th>Actions</th></tr></thead><tbody>
-            ${users.map((u) => `<tr>
+          <div class="field-group admin-user-search"><label class="field-label" for="admin-user-search-input">Search by name or email</label><input id="admin-user-search-input" class="input" type="search" placeholder="Type a name or email..." autocomplete="off" /></div>
+          <div class="table-card"><table class="data-table"><thead><tr><th>Name / Email</th><th>Status</th><th>Role</th><th>HR Assignments</th><th>Actions</th></tr></thead><tbody data-admin-user-rows>
+            ${users.map((u) => `<tr data-admin-user-row data-user-search="${esc([u.name, u.email].join(' '))}">
               <td><strong>${esc(u.name)}</strong><br /><small style="color:#64748b;">${esc(u.email)}</small></td>
               <td><span class="badge ${u.suspended ? 'badge-closed' : u.verified ? 'badge-open' : 'badge-amber'}">${u.suspended ? 'Suspended' : u.verified ? 'Verified' : 'Unverified'}</span>${u.mfaEnabled ? ' <span class="badge badge-indigo">MFA</span>' : ''}</td>
               <td><select class="select" style="padding:5px 8px;font-size:0.8rem;max-width:120px;" data-user-role="${esc(u.id)}" ${u.id === state.user.id ? 'disabled' : ''}><option value="user" ${u.role === 'user' ? 'selected' : ''}>Applicant</option><option value="hr" ${u.role === 'hr' ? 'selected' : ''}>HR Staff</option><option value="admin" ${u.role === 'admin' ? 'selected' : ''}>Admin</option></select></td>
@@ -2179,8 +2181,22 @@
                 ${u.id !== state.user.id ? `<button type="button" class="btn btn-secondary btn-sm" data-toggle-suspend="${esc(u.id)}" data-suspended="${u.suspended ? '1' : '0'}">${u.suspended ? 'Unsuspend' : 'Suspend'}</button> <button type="button" class="btn btn-danger btn-sm" data-del-uid="${esc(u.id)}">Delete</button>` : '<span class="badge badge-indigo">You</span>'}
               </td>
             </tr>`).join('')}
+            <tr data-user-search-empty hidden><td colspan="5" class="field-help">No users match that name or email.</td></tr>
           </tbody></table></div>`;
 
+        const searchInput = body.querySelector('#admin-user-search-input');
+        const userRows = Array.from(body.querySelectorAll('[data-admin-user-row]'));
+        const emptyRow = body.querySelector('[data-user-search-empty]');
+        searchInput.addEventListener('input', () => {
+          const query = searchInput.value.trim().toLowerCase();
+          let visibleCount = 0;
+          userRows.forEach((row) => {
+            const matches = row.dataset.userSearch.toLowerCase().includes(query);
+            row.hidden = !matches;
+            if (matches) visibleCount += 1;
+          });
+          emptyRow.hidden = visibleCount > 0;
+        });
         body.querySelectorAll('[data-user-role]').forEach((sel) => sel.addEventListener('change', async () => {
           try { await api(`/api/admin/users/${sel.dataset.userRole}`, { method: 'PATCH', body: { role: sel.value } }); showToast('Role updated'); renderAdminView(); }
           catch (err) { showToast(err.message); renderAdminView(); }
@@ -2202,10 +2218,15 @@
           catch (err) { showToast(err.message); }
         }));
       } else if (state.adminTab === 'roles') {
-        const r = state.roles.find((x) => x.id === state.selectedAdminRoleId) || state.roles[0];
+        const { roles: adminRoles } = await api('/api/admin/roles');
+        state.adminRoles = adminRoles;
+        const r = adminRoles.find((x) => x.id === state.selectedAdminRoleId) || adminRoles[0];
         const lines = (arr) => (arr || []).join('\n');
         body.innerHTML = `
-          <div style="display:flex;flex-wrap:wrap;gap:8px;margin-bottom:16px;">${state.roles.map((x) => `<button type="button" class="btn ${x.id === r.id ? 'btn-primary' : 'btn-secondary'} btn-sm" data-pick-role="${esc(x.id)}">${esc(x.title)}</button>`).join('')}</div>
+          <div class="admin-role-picker">
+            <div class="admin-role-picker-list">${adminRoles.map((x) => `<button type="button" class="btn ${x.id === r.id ? 'btn-primary' : 'btn-secondary'} btn-sm" data-pick-role="${esc(x.id)}">${esc(x.title)}</button>`).join('')}</div>
+            <button type="button" class="btn btn-primary btn-sm" id="admin-add-role">+ Add New Position</button>
+          </div>
           <form class="card" id="admin-role-form">
             <div class="section-body field-grid">
               <div class="field-group"><label class="field-label">Role Title</label><input class="input" name="title" value="${esc(r.title)}" /></div>
@@ -2223,6 +2244,41 @@
             <div class="section-footer"><span class="field-help">Updates About Page, deadlines, and confirmation emails immediately.</span><button type="submit" class="btn btn-primary">Save Role &amp; Campaign</button></div>
           </form>`;
         body.querySelectorAll('[data-pick-role]').forEach((b) => b.addEventListener('click', () => { state.selectedAdminRoleId = b.dataset.pickRole; renderAdminView(); }));
+        document.getElementById('admin-add-role').addEventListener('click', () => {
+          const nextSectionCode = adminRoles.length < 26
+            ? `3${String.fromCharCode(65 + adminRoles.length)}`
+            : `R${adminRoles.length + 1}`;
+          openModal('Add new position', 'The position starts as a draft. You will be able to add its application questions next.', `
+            <form class="field-grid" id="admin-add-role-form">
+              <div class="field-group"><label class="field-label">Position title</label><input class="input" name="title" maxlength="160" required placeholder="e.g. Data Analyst Intern" /></div>
+              <div class="field-group"><label class="field-label">Section code</label><input class="input" name="sectionCode" maxlength="12" required value="${esc(nextSectionCode)}" /></div>
+              <div class="field-group field-full"><label class="field-label">Short card summary</label><input class="input" name="shortDesc" maxlength="500" placeholder="A short overview shown on the position card" /></div>
+              <div class="field-group field-full"><label class="field-label">Full role overview</label><textarea class="textarea" name="overview" maxlength="4000" placeholder="Describe the new position"></textarea></div>
+              <div class="field-group field-full"><button type="submit" class="btn btn-primary">Create position &amp; add questions</button></div>
+            </form>`);
+          document.getElementById('admin-add-role-form').addEventListener('submit', async (event) => {
+            event.preventDefault();
+            const form = event.currentTarget;
+            const submitButton = form.querySelector('[type="submit"]');
+            submitButton.disabled = true;
+            const payload = Object.fromEntries(new FormData(form).entries());
+            try {
+              const result = await api('/api/admin/roles', { method: 'POST', body: payload });
+              state.adminRoles.push(result.role);
+              state.selectedAdminRoleId = result.role.id;
+              state.builderRoleId = result.role.id;
+              state.builderVersions = [];
+              state.builderDraftFields = [];
+              state.adminTab = 'builder';
+              closeModal();
+              showToast('Position created. Add its application questions below.');
+              renderAdminView();
+            } catch (err) {
+              submitButton.disabled = false;
+              showToast(err.message);
+            }
+          });
+        });
         document.getElementById('admin-role-form').addEventListener('submit', async (e) => {
           e.preventDefault();
           const f = e.target;
@@ -2241,12 +2297,22 @@
               },
             });
             const idx = state.roles.findIndex((x) => x.id === r.id);
-            if (idx >= 0) state.roles[idx] = res.role;
+            const isPubliclyListed = !['draft', 'archived'].includes(res.role.status);
+            if (isPubliclyListed && idx >= 0) state.roles[idx] = res.role;
+            else if (isPubliclyListed) state.roles.push(res.role);
+            else if (idx >= 0) state.roles.splice(idx, 1);
+            const adminIdx = state.adminRoles.findIndex((x) => x.id === r.id);
+            if (adminIdx >= 0) state.adminRoles[adminIdx] = res.role;
             showToast(res.message);
           } catch (err) { showToast(err.message); }
         });
       } else if (state.adminTab === 'builder') {
-        const roleId = state.builderRoleId || state.roles[0]?.id;
+        const { roles: adminRoles } = await api('/api/admin/roles');
+        state.adminRoles = adminRoles;
+        const roleId = adminRoles.some((role) => role.id === state.builderRoleId)
+          ? state.builderRoleId
+          : adminRoles[0]?.id;
+        state.builderRoleId = roleId;
         const verRes = await api(`/api/forms/admin/${encodeURIComponent(roleId)}/versions`);
         state.builderVersions = verRes.versions || [];
         if (!state.builderDraftFields) {
@@ -2255,10 +2321,10 @@
 
         body.innerHTML = `
           <div class="callout callout-info">
-            <strong>Immutable Form Versioning:</strong> Publishing creates a brand-new version (<code>v${(state.builderVersions[0]?.version || 1) + 1}</code>). Previously submitted applications keep their exact original form snapshot and answers.
+            <strong>Immutable Form Versioning:</strong> Publishing creates a brand-new version (<code>v${(state.builderVersions[0]?.version || 0) + 1}</code>). Previously submitted applications keep their exact original form snapshot and answers.
           </div>
           <div style="display:flex;flex-wrap:wrap;gap:8px;justify-content:space-between;margin-bottom:14px;">
-            <div style="display:flex;flex-wrap:wrap;gap:6px;">${state.roles.map((r) => `<button type="button" class="btn ${r.id === roleId ? 'btn-primary' : 'btn-secondary'} btn-sm" data-fb-role="${esc(r.id)}">${esc(r.title)}</button>`).join('')}</div>
+            <div style="display:flex;flex-wrap:wrap;gap:6px;">${adminRoles.map((r) => `<button type="button" class="btn ${r.id === roleId ? 'btn-primary' : 'btn-secondary'} btn-sm" data-fb-role="${esc(r.id)}">${esc(r.title)}</button>`).join('')}</div>
             <div style="display:flex;gap:8px;">
               <button type="button" class="btn btn-secondary btn-sm" id="fb-add-q">+ Add Question</button>
               <button type="button" class="btn btn-primary btn-sm" id="fb-publish">Publish New Version</button>
@@ -2336,6 +2402,8 @@
             state.builderDraftFields = null;
             const roleObj = state.roles.find((x) => x.id === roleId);
             if (roleObj) roleObj.activeFormVersion = res.formVersion.version;
+            const adminRole = state.adminRoles.find((x) => x.id === roleId);
+            if (adminRole) adminRole.activeFormVersion = res.formVersion.version;
             showToast(res.message);
             renderAdminView();
           } catch (err) { showToast(err.message); }
@@ -2507,13 +2575,33 @@
         }));
         const content = body.querySelector('[data-about-cms-content]');
         if (state.aboutTab === 'leadership') {
-          content.innerHTML = `<div class="callout callout-info">Leadership names and designations are fixed to the approved profiles. Manage the portrait crop and message in Site Settings; publish each profile here when ready.</div>
-            <div class="about-cms-list">${(about.leadership || []).map((leader) => `<article class="about-cms-item">
+          content.innerHTML = `<div class="callout callout-info">Edit each leadership profile’s name, designation, and message here. Manage portrait uploads in Site Settings; publish each profile here when ready.</div>
+            <div class="about-cms-list">${(about.leadership || []).map((leader) => `<article class="about-cms-item about-leadership-item">
               <div><h3>${esc(leader.name)}</h3><p>${esc(leader.designation)}</p><span>${badgeFor(leader.status)}</span>
                 ${leader.photoConfigured ? '<small class="field-help">Approved portrait ready</small>' : '<small class="field-help">Upload an approved portrait in Site Settings before publishing.</small>'}</div>
               <div class="about-cms-actions"><button type="button" class="btn btn-secondary btn-sm" data-preview-leader="${esc(leader.slot)}">Preview</button>
                 <button type="button" class="btn ${leader.status === 'published' ? 'btn-secondary' : 'btn-primary'} btn-sm" data-leadership-status="${esc(leader.slot)}" data-status="${leader.status === 'published' ? 'unpublished' : 'published'}" ${leader.status !== 'published' && !leader.photoConfigured ? 'disabled' : ''}>${leader.status === 'published' ? 'Unpublish' : 'Publish profile'}</button></div>
+              <form class="field-grid about-leadership-form" data-leadership-form="${esc(leader.slot)}">
+                <div class="field-group"><label class="field-label">Name</label><input class="input" name="name" maxlength="160" required value="${escapeValue(leader.name)}" /></div>
+                <div class="field-group"><label class="field-label">Designation</label><input class="input" name="designation" maxlength="160" required value="${escapeValue(leader.designation)}" /></div>
+                <div class="field-group field-full"><label class="field-label">Profile message</label><textarea class="textarea" name="message" maxlength="2500">${escapeValue(leader.message)}</textarea></div>
+                <div class="field-group field-full"><button type="submit" class="btn btn-primary btn-sm">Save profile details</button></div>
+              </form>
             </article>`).join('')}</div>`;
+          content.querySelectorAll('[data-leadership-form]').forEach((form) => form.addEventListener('submit', async (event) => {
+            event.preventDefault();
+            const leader = about.leadership.find((entry) => entry.slot === form.dataset.leadershipForm);
+            if (!leader) return;
+            const values = Object.fromEntries(new FormData(form).entries());
+            try {
+              await api(`/api/admin/about/leadership/${encodeURIComponent(leader.slot)}`, {
+                method: 'PUT',
+                body: values,
+              });
+              showToast('Leadership profile updated.');
+              renderAdminView();
+            } catch (err) { showToast(err.message); }
+          }));
           content.querySelectorAll('[data-preview-leader]').forEach((button) => {
             const leader = about.leadership.find((entry) => entry.slot === button.dataset.previewLeader);
             button.addEventListener('click', () => { if (leader) showAboutPreview('leadership', leader); });

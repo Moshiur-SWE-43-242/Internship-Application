@@ -440,6 +440,46 @@ test('Integration: Admin login (legacy scrypt -> Argon2id), encrypted SMTP, HR s
   assert.equal(updRes.body.application.statusHistory.length, 1);
   assert.equal(updRes.body.application.statusHistory[0].to, 'Shortlisted');
 
+  const createdRole = await admin.agent
+    .post('/api/admin/roles')
+    .set('X-CSRF-Token', admin.csrfToken)
+    .send({
+      title: 'Data Analyst Intern',
+      sectionCode: '3F',
+      shortDesc: 'Explore data and reporting.',
+      overview: 'Work with the team to turn data into useful insights.',
+    });
+  assert.equal(createdRole.status, 201);
+  assert.equal(createdRole.body.role.status, 'draft');
+  const createdRoleId = createdRole.body.role.id;
+  try {
+    const listedAdminRoles = await admin.agent.get('/api/admin/roles');
+    assert.ok(listedAdminRoles.body.roles.some((role) => role.id === createdRoleId));
+    assert.equal((await admin.agent.get(`/api/forms/admin/${createdRoleId}/versions`)).body.versions.length, 0);
+    assert.equal((await request(app).get('/api/config')).body.roles.some((role) => role.id === createdRoleId), false);
+    const duplicateSectionCode = await admin.agent
+      .post('/api/admin/roles')
+      .set('X-CSRF-Token', admin.csrfToken)
+      .send({ title: 'Another Position', sectionCode: '3F' });
+    assert.equal(duplicateSectionCode.status, 409);
+
+    const createdRoleForm = await admin.agent
+      .post(`/api/forms/admin/${createdRoleId}/publish`)
+      .set('X-CSRF-Token', admin.csrfToken)
+      .send({
+        fields: [
+          { id: 'portfolio_url', type: 'url', label: 'Portfolio URL', required: false },
+          { id: 'project_summary', type: 'long_text', label: 'Describe a data project', required: true },
+        ],
+      });
+    assert.equal(createdRoleForm.status, 201);
+    assert.equal(createdRoleForm.body.formVersion.version, 1);
+    assert.equal(createdRoleForm.body.formVersion.fields.length, 2);
+  } finally {
+    await getCollection('roles').deleteOne({ id: createdRoleId });
+    await getCollection('formVersions').deleteMany({ roleId: createdRoleId });
+  }
+
   // Dynamic Form Builder publishes immutable v2 without mutating v1
   const pubRes = await admin.agent
     .post('/api/forms/admin/frontend/publish')

@@ -3,6 +3,7 @@
 const crypto = require('crypto');
 const fs = require('fs/promises');
 const path = require('path');
+const { getCollection } = require('./db');
 const { UPLOAD_DIR } = require('./storage');
 
 const BRAND_ASSET_DIR = path.join(UPLOAD_DIR, 'branding');
@@ -91,14 +92,19 @@ function getBrandAssetPath(fileName) {
 }
 
 async function saveBrandAsset(buffer, image) {
-  await fs.mkdir(BRAND_ASSET_DIR, { recursive: true });
   const fileName = `brand-${crypto.randomUUID()}.${image.extension}`;
-  const filePath = getBrandAssetPath(fileName);
-  await fs.writeFile(filePath, buffer, { flag: 'wx', mode: 0o600 });
+  await getCollection('brandAssets').insertOne({
+    _id: fileName,
+    data: buffer.toString('base64'),
+    mimeType: image.mimeType,
+    createdAt: new Date(),
+  });
   return fileName;
 }
 
 async function removeBrandAsset(fileName) {
+  if (!getBrandAssetPath(fileName)) return;
+  await getCollection('brandAssets').deleteOne({ _id: fileName });
   const filePath = getBrandAssetPath(fileName);
   if (!filePath) return;
   try {
@@ -108,9 +114,40 @@ async function removeBrandAsset(fileName) {
   }
 }
 
+async function getBrandAsset(fileName) {
+  if (!getBrandAssetPath(fileName)) return null;
+  const stored = await getCollection('brandAssets').findOne(
+    { _id: fileName },
+    { projection: { data: 1, mimeType: 1, _id: 0 } }
+  );
+  if (stored) {
+    return {
+      buffer: Buffer.from(stored.data, 'base64'),
+      mimeType: stored.mimeType,
+    };
+  }
+
+  const filePath = getBrandAssetPath(fileName);
+  try {
+    return {
+      buffer: await fs.readFile(filePath),
+      mimeType: fileName.toLowerCase().endsWith('.png') ? 'image/png' : 'image/jpeg',
+    };
+  } catch (error) {
+    if (error.code === 'ENOENT') return null;
+    throw error;
+  }
+}
+
+async function brandAssetExists(fileName) {
+  return Boolean(await getBrandAsset(fileName));
+}
+
 module.exports = {
   BRAND_ASSET_DIR,
   BRAND_ASSET_SLOTS,
+  brandAssetExists,
+  getBrandAsset,
   getBrandAssetPath,
   inspectBrandImage,
   removeBrandAsset,
