@@ -25,14 +25,14 @@ process.env.ADMIN_EMAIL = 'superadmin@test.local';
 process.env.ADMIN_PASSWORD = 'Super@Admin2026!Strong';
 process.env.ADMIN_NAME = 'Test SuperAdmin';
 
-const { initializeDatabase, closeDatabase, getCollection, setSettings, setSmtp } = require('../lib/db');
+const { initializeDatabase, closeDatabase, getCollection, getSmtp, setSettings, setSmtp } = require('../lib/db');
 const { hashPassword, issueOtp, verifyAndConsumeOtp, verifyPassword, generateMfaSetup, hashToken } = require('../lib/auth');
 const { encryptSecret, decryptSecret, isEncryptedEnvelope } = require('../lib/crypto');
 const { sanitizeCsvValue, buildCsvRow } = require('../lib/csv');
-const { validateStrongPassword, evaluateCondition, validateDynamicAnswers, hasUnsafeMongoKey } = require('../lib/validators');
+const { validateStrongPassword, isValidEmail, evaluateCondition, validateDynamicAnswers, hasUnsafeMongoKey } = require('../lib/validators');
 const { verifyPdfMagicBytes, checkPdfDangerousTokens } = require('../lib/malwareScanner');
 const { compressPdfIfSmaller } = require('../lib/storage');
-const { buildOtpEmail, sendMailDirect } = require('../lib/mailer');
+const { buildOtpEmail, describeSmtpFailure, sendMailDirect } = require('../lib/mailer');
 const { createApp } = require('../app');
 
 let replSet;
@@ -119,11 +119,22 @@ test('Unit: Argon2id password hashing + legacy scrypt migration compatibility', 
 
 test('Unit: Strong password validation rejects weak inputs', () => {
   assert.ok(validateStrongPassword('short1!'));
+  assert.ok(validateStrongPassword('Aa1!bcd'));
+  assert.equal(validateStrongPassword('Aa1!bcde'), null);
   assert.ok(validateStrongPassword('alllowercase1!'));
   assert.ok(validateStrongPassword('ALLUPPERCASE1!'));
   assert.ok(validateStrongPassword('NoDigitsHere!!'));
   assert.ok(validateStrongPassword('NoSpecialChar123'));
   assert.equal(validateStrongPassword('Valid@Strong2026!'), null);
+});
+
+test('Email validation accepts academic multi-level domains and SMTP errors explain likely causes', () => {
+  assert.equal(isValidEmail('student@university.edu.bd'), true);
+  assert.equal(isValidEmail('student@university.edu'), true);
+  assert.equal(isValidEmail('not-an-email'), false);
+  assert.match(describeSmtpFailure({ code: 'EAUTH', responseCode: 535, message: 'private server response' }), /authentication failed/i);
+  assert.match(describeSmtpFailure({ code: 'ETIMEDOUT' }), /host, port, and TLS/i);
+  assert.doesNotMatch(describeSmtpFailure({ code: 'EAUTH', message: 'private server response' }), /private server response/i);
 });
 
 test('Unit: CSV formula injection neutralization', () => {
@@ -309,6 +320,32 @@ test('Integration: Admin login (legacy scrypt -> Argon2id), encrypted SMTP, HR s
   assert.equal(smtpApi.body.pass, undefined);
   assert.equal(smtpApi.body.passEncrypted, undefined);
   assert.equal(smtpApi.body.hasPassword, true);
+  const smtpEnvKeys = ['SMTP_HOST', 'SMTP_PORT', 'SMTP_SECURE', 'SMTP_USER', 'SMTP_PASS', 'SMTP_ENABLED', 'SMTP_FROM_NAME', 'SMTP_FROM_EMAIL'];
+  const priorSmtpEnv = Object.fromEntries(smtpEnvKeys.map((key) => [key, process.env[key]]));
+  try {
+    process.env.SMTP_HOST = 'smtp.environment.test';
+    process.env.SMTP_PORT = '587';
+    process.env.SMTP_SECURE = 'false';
+    process.env.SMTP_USER = 'environment@example.test';
+    process.env.SMTP_PASS = 'environment-only-secret';
+    process.env.SMTP_ENABLED = 'true';
+    process.env.SMTP_FROM_NAME = 'Environment Mailer';
+    process.env.SMTP_FROM_EMAIL = 'environment@example.test';
+    const runtimeSmtp = await getSmtp();
+    assert.equal(runtimeSmtp.enabled, true);
+    assert.equal(runtimeSmtp.host, 'smtp.environment.test');
+    assert.equal(runtimeSmtp.port, 587);
+    assert.equal(runtimeSmtp.secure, false);
+    assert.equal(runtimeSmtp.user, 'environment@example.test');
+    assert.equal(runtimeSmtp.fromEmail, 'environment@example.test');
+    process.env.SMTP_ENABLED = 'false';
+    assert.equal((await getSmtp()).enabled, false);
+  } finally {
+    smtpEnvKeys.forEach((key) => {
+      if (priorSmtpEnv[key] === undefined) delete process.env[key];
+      else process.env[key] = priorSmtpEnv[key];
+    });
+  }
 
   // Create Applicant A (verified), Applicant B (verified), Applicant U (unverified), HR User (assigned ONLY to frontend!)
   const seedUser = async ({ id, name, email, role, verified }) => {
@@ -323,6 +360,42 @@ test('Integration: Admin login (legacy scrypt -> Argon2id), encrypted SMTP, HR s
   await seedUser({ id: 'u_app_b', name: 'Bob Applicant', email: 'bob@test.local', role: 'user', verified: true });
   await seedUser({ id: 'u_unver', name: 'Unverified User', email: 'unver@test.local', role: 'user', verified: false });
   await seedUser({ id: 'u_hr_fe', name: 'Hana HR', email: 'hr-fe@test.local', role: 'hr', verified: true });
+
+  const resetTestEmail = 'reset-mail-failure@test.local';
+  await seedUser({ id: 'u_reset_mail_failure', name: 'Reset Mail Failure', email: resetTestEmail, role: 'user', verified: true });
+  const resetSmtp = await getSmtp();
+  await setSmtp({ ...resetSmtp, enabled: true });
+  const nodemailer = require('nodemailer');
+  const originalCreateTransport = nodemailer.createTransport;
+  nodemailer.createTransport = () => ({
+    sendMail: async () => {
+      const error = new Error('private SMTP response must not be stored');
+      error.code = 'EAUTH';
+      error.responseCode = 535;
+      throw error;
+    },
+  });
+  try {
+    const resetRequest = await admin.agent
+      .post('/api/auth/forgot-password')
+      .set('X-CSRF-Token', admin.csrfToken)
+      .send({ email: resetTestEmail });
+    assert.equal(resetRequest.status, 200);
+    assert.equal((await getCollection('otps').findOne({ _id: `${resetTestEmail}:password_reset` })), null);
+    const failedResetEmail = await getCollection('outbox').findOne(
+      { to: resetTestEmail, category: 'password_reset' },
+      { sort: { sentAt: -1 } }
+    );
+    assert.equal(failedResetEmail.status, 'failed_smtp');
+    assert.match(failedResetEmail.error, /authentication failed/i);
+    assert.doesNotMatch(failedResetEmail.error, /private SMTP response/i);
+  } finally {
+    nodemailer.createTransport = originalCreateTransport;
+    await setSmtp({ ...resetSmtp, enabled: false });
+    await getCollection('users').deleteOne({ id: 'u_reset_mail_failure' });
+    await getCollection('otps').deleteOne({ _id: `${resetTestEmail}:password_reset` });
+    await getCollection('outbox').deleteMany({ to: resetTestEmail });
+  }
 
   // Assign HR user ONLY to 'frontend'
   const assignRes = await admin.agent

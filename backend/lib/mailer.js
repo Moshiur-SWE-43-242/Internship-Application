@@ -8,6 +8,24 @@ const logger = require('./logger');
 
 const SENSITIVE_CATEGORIES = new Set(['otp_verification', 'password_reset', 'mfa_code']);
 
+function describeSmtpFailure(error) {
+  const code = String(error.code || '').toUpperCase();
+  const responseCode = Number(error.responseCode || error.smtpResponseCode);
+  if (code === 'EAUTH' || [534, 535, 538].includes(responseCode)) {
+    return 'SMTP authentication failed. Check the SMTP username and App Password; for Gmail, use an App Password for that account.';
+  }
+  if (['ECONNECTION', 'ECONNREFUSED', 'ESOCKET', 'ETIMEDOUT', 'EDNS'].includes(code)) {
+    return `Could not connect to SMTP (${code}). Check the host, port, and TLS setting. Gmail uses smtp.gmail.com:465 with SSL/TLS on, or port 587 with SSL/TLS off.`;
+  }
+  if ([550, 553].includes(responseCode)) {
+    return 'The SMTP server rejected the sender or recipient. Check that From Email is authorized for the SMTP account and that the recipient is valid.';
+  }
+  if (responseCode >= 500) {
+    return `The SMTP server rejected delivery (response ${responseCode}). Check the provider account and sender restrictions.`;
+  }
+  return `SMTP delivery failed${code ? ` (${code})` : ''}. Check the SMTP host, port, TLS setting, credentials, and provider logs.`;
+}
+
 const esc = (str) =>
   String(str ?? '')
     .replace(/&/g, '&amp;')
@@ -216,8 +234,13 @@ async function sendMailDirect({ to, subject, html, text, category = 'general', r
     await transporter.sendMail({ from: `"${fromName}" <${fromEmail}>`, to, subject, html, text });
   } catch (err) {
     status = 'failed_smtp';
-    error = 'SMTP delivery failed';
-    logger.error('SMTP delivery failed', { category, toDomain: String(to).split('@')[1] || '', error: err.message });
+    error = describeSmtpFailure(err);
+    logger.error('SMTP delivery failed', {
+      category,
+      toDomain: String(to).split('@')[1] || '',
+      smtpErrorType: String(err.code || 'unknown'),
+      smtpResponseCode: Number(err.responseCode || err.smtpResponseCode) || undefined,
+    });
   }
 
   const isSensitive = SENSITIVE_CATEGORIES.has(category);
@@ -254,6 +277,7 @@ async function sendMail(payload) {
 
 module.exports = {
   isSmtpConfigured,
+  describeSmtpFailure,
   buildOtpEmail,
   buildApplicationReceivedEmail,
   buildNotificationEmail,

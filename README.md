@@ -56,7 +56,7 @@ Set `ADMIN_EMAIL`, `ADMIN_NAME`, and a unique strong `ADMIN_PASSWORD` in `.env` 
 
 1. Use the support mailbox (`m2devs.support@gmail.com`) or configure it as an authorized sender on the SMTP account.
 2. Enable 2-Step Verification for that Gmail account and generate a 16-character App Password.
-3. In **Admin Panel → Email / SMTP**, enable SMTP and set Host to `smtp.gmail.com`, Port to `465`, SSL/TLS on, SMTP Username to the authorized Gmail account, and From Email to `m2devs.support@gmail.com`.
+3. In **Admin Panel → Email / SMTP**, enable SMTP and set Host to `smtp.gmail.com`, Port to `465`, SSL/TLS on (or port `587` with SSL/TLS off), SMTP Username to the authorized Gmail account, and From Email to `m2devs.support@gmail.com`.
 4. Enter the App Password directly in the Admin Panel or `.env`, save the settings, and use **Send Test Email** to confirm delivery.
 
 SMTP must be configured before a new account can be registered or an application submitted. Without SMTP, the portal does not generate or display test OTPs and does not claim that an email was sent. Application confirmation emails go directly to the applicant's verified account email.
