@@ -1745,7 +1745,7 @@
         <form id="reset-form" style="display:flex;flex-direction:column;gap:14px;">
           <input type="hidden" name="email" value="${esc(state.resetEmail)}" />
           <div class="field-group"><label class="field-label">6-Digit Code</label><input class="input" name="code" maxlength="6" placeholder="123456" required /></div>
-          <div class="field-group"><label class="field-label">New Password</label><input class="input" name="newPassword" type="password" placeholder="Min 10 chars, upper/lower/number/symbol" required /></div>
+          <div class="field-group"><label class="field-label">New Password</label><input class="input" name="newPassword" type="password" placeholder="Min 8 chars, upper/lower/number/symbol" required /></div>
           <button type="submit" class="btn btn-primary" style="width:100%;">Reset Password</button>
           <button type="button" class="btn btn-secondary btn-sm" data-auth-tab="login">← Back to Sign In</button>
         </form>`;
@@ -1757,12 +1757,14 @@
           <button type="button" class="auth-tab ${isReg ? 'active' : ''}" data-auth-tab="register">Create Account</button>
         </div>
         <h2 style="margin:0 0 6px;color:#091530;">${isReg ? 'Create Applicant Account' : 'Welcome Back'}</h2>
-        <p style="margin:0 0 18px;font-size:0.86rem;color:#64748b;">${isReg ? 'Use a strong password (10+ characters with uppercase, lowercase, number, and symbol).' : 'Sign in to continue your application or access your authorized dashboard.'}</p>
+        <p style="margin:0 0 18px;font-size:0.86rem;color:#64748b;">${isReg ? 'Use a strong password (8+ characters with uppercase, lowercase, number, and symbol).' : 'Sign in to continue your application or access your authorized dashboard.'}</p>
         <div class="callout callout-error" id="auth-err" hidden></div>
         <form id="auth-form" style="display:flex;flex-direction:column;gap:14px;">
-          ${isReg ? `<div class="field-group"><label class="field-label">Full Name <span class="req">*</span></label><input class="input" name="name" placeholder="e.g., Ayesha Rahman" required /></div>` : ''}
-          <div class="field-group"><label class="field-label">Email Address <span class="req">*</span></label><input class="input" name="email" type="email" placeholder="you@example.com" required /></div>
-          <div class="field-group"><label class="field-label">Password <span class="req">*</span></label><input class="input" name="password" type="password" placeholder="${isReg ? 'Min 10 chars, Aa1!' : 'Enter your password'}" required /></div>
+          ${isReg ? `<div class="field-group"><label class="field-label">Full Name <span class="req">*</span></label><input class="input" name="name" placeholder="Enter your full name" autocomplete="name" required /></div>` : ''}
+          <div class="field-group"><label class="field-label">Email Address <span class="req">*</span></label><input class="input" name="email" type="email" placeholder="${isReg ? 'Enter your email address' : 'you@example.com'}" autocomplete="email" required /></div>
+          <div class="field-group"><label class="field-label">Password <span class="req">*</span></label>${isReg
+            ? `<div class="password-input-wrap"><input class="input" id="auth-password" name="password" type="password" placeholder="Enter your password" autocomplete="new-password" minlength="8" required /><button class="password-visibility-toggle" type="button" data-toggle-password aria-label="Show password" aria-pressed="false">Show</button></div>`
+            : `<input class="input" name="password" type="password" placeholder="Enter your password" autocomplete="current-password" required />`}</div>
           <button type="submit" class="btn btn-primary" style="width:100%;margin-top:4px;">${isReg ? 'Register &amp; Send 6-Digit Code' : 'Sign In'}</button>
         </form>
         ${!isReg ? `<div style="text-align:center;margin-top:12px;"><button type="button" class="btn btn-secondary btn-sm" data-auth-tab="forgot">Forgot Password?</button></div>` : ''}`;
@@ -1785,6 +1787,16 @@
       </div>`;
 
     container.querySelectorAll('[data-auth-tab]').forEach((b) => b.addEventListener('click', () => { state.authTab = b.dataset.authTab; renderAuthView(); }));
+
+    container.querySelector('[data-toggle-password]')?.addEventListener('click', (event) => {
+      const button = event.currentTarget;
+      const passwordInput = container.querySelector('#auth-password');
+      const isVisible = passwordInput.type === 'text';
+      passwordInput.type = isVisible ? 'password' : 'text';
+      button.textContent = isVisible ? 'Show' : 'Hide';
+      button.setAttribute('aria-label', isVisible ? 'Show password' : 'Hide password');
+      button.setAttribute('aria-pressed', String(!isVisible));
+    });
 
     document.getElementById('auth-form')?.addEventListener('submit', async (e) => {
       e.preventDefault();
@@ -2819,6 +2831,7 @@
       } else if (state.adminTab === 'email') {
         const [smtp, outboxRes] = await Promise.all([api('/api/admin/smtp'), api('/api/admin/outbox')]);
         body.innerHTML = `
+          <div class="callout callout-info">For Gmail use <strong>smtp.gmail.com</strong>, port <strong>465</strong> with SSL/TLS enabled, or port <strong>587</strong> with SSL/TLS disabled. Use the account’s Google App Password (not its regular password); From Email must be that account or an authorized alias. Save settings, then send a test email before retrying registration.</div>
           <form class="card" id="smtp-form" style="margin-bottom:20px;">
             <div class="section-header"><h3 class="section-title" style="font-size:1.1rem;">Encrypted SMTP Configuration</h3><p class="section-desc">Stored with AES-256-GCM authenticated encryption (source: <strong>${esc(smtp.source)}</strong>). Passwords are never returned by the API.</p></div>
             <div class="section-body field-grid">
@@ -2836,7 +2849,7 @@
               <button type="submit" class="btn btn-primary">Save Encrypted SMTP</button>
             </div>
           </form>
-          <div class="table-card">${outboxRes.emails.length ? `<table class="data-table"><thead><tr><th>To</th><th>Subject</th><th>Type</th><th>Status</th><th>Time</th><th>View</th></tr></thead><tbody>${outboxRes.emails.map((e) => `<tr><td>${esc(e.to)}</td><td>${esc(e.subject)}</td><td><span class="badge badge-indigo">${esc(e.category)}</span></td><td><span class="badge ${e.status === 'sent_smtp' ? 'badge-open' : 'badge-closed'}">${esc(e.status)}</span></td><td>${esc(new Date(e.sentAt).toLocaleString())}</td><td>${e.redacted ? '<span class="badge badge-slate">Redacted</span>' : `<button type="button" class="btn btn-secondary btn-sm" data-mail-id="${esc(e.id)}">HTML</button>`}</td></tr>`).join('')}</tbody></table>` : '<div class="empty-state">No delivery records yet.</div>'}</div>`;
+          <div class="table-card">${outboxRes.emails.length ? `<table class="data-table"><thead><tr><th>To</th><th>Subject</th><th>Type</th><th>Status</th><th>Time</th><th>View</th></tr></thead><tbody>${outboxRes.emails.map((e) => `<tr><td>${esc(e.to)}</td><td>${esc(e.subject)}</td><td><span class="badge badge-indigo">${esc(e.category)}</span></td><td><span class="badge ${e.status === 'sent_smtp' ? 'badge-open' : 'badge-closed'}">${esc(e.status)}</span>${e.error ? `<br /><small class="field-help">${esc(e.error)}</small>` : ''}</td><td>${esc(new Date(e.sentAt).toLocaleString())}</td><td>${e.redacted ? '<span class="badge badge-slate">Redacted</span>' : `<button type="button" class="btn btn-secondary btn-sm" data-mail-id="${esc(e.id)}">HTML</button>`}</td></tr>`).join('')}</tbody></table>` : '<div class="empty-state">No delivery records yet.</div>'}</div>`;
 
         document.getElementById('smtp-form').addEventListener('submit', async (e) => {
           e.preventDefault();
@@ -2870,7 +2883,7 @@
         body.innerHTML = `
           <div class="field-grid">
             <form class="card" id="pw-form">
-              <div class="section-header"><h3 class="section-title" style="font-size:1.1rem;">Change Password</h3><p class="section-desc">Min 10 characters with upper, lower, number, and symbol. Revokes all other devices.</p></div>
+              <div class="section-header"><h3 class="section-title" style="font-size:1.1rem;">Change Password</h3><p class="section-desc">Min 8 characters with upper, lower, number, and symbol. Revokes all other devices.</p></div>
               <div class="section-body" style="display:flex;flex-direction:column;gap:12px;">
                 <input class="input" type="password" name="currentPassword" placeholder="Current password" required />
                 <input class="input" type="password" name="newPassword" placeholder="New strong password" required />

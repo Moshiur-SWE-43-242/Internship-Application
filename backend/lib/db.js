@@ -626,6 +626,35 @@ async function getSettings() {
  * Reads SMTP config and decrypts password strictly in memory.
  * Environment variable SMTP_PASS overrides DB secret if set (secret manager preferred).
  */
+function resolveSmtpSettings(doc, decryptedPass) {
+  const envSmtpKeys = ['SMTP_HOST', 'SMTP_PORT', 'SMTP_SECURE', 'SMTP_USER', 'SMTP_PASS'];
+  const hasEnvironmentSmtpSettings = envSmtpKeys.some((key) => String(process.env[key] || '').trim());
+  const host = String(process.env.SMTP_HOST || doc.host || '').trim();
+  const user = String(process.env.SMTP_USER || doc.user || '').trim();
+  const rawPort = process.env.SMTP_PORT || doc.port || 465;
+  const port = Number(rawPort);
+  const secure = process.env.SMTP_SECURE
+    ? String(process.env.SMTP_SECURE).trim().toLowerCase() === 'true' || process.env.SMTP_SECURE === '1'
+    : doc.secure !== undefined ? Boolean(doc.secure) : true;
+  const explicitlyEnabled = process.env.SMTP_ENABLED;
+  const enabled = explicitlyEnabled !== undefined && String(explicitlyEnabled).trim() !== ''
+    ? String(explicitlyEnabled).trim().toLowerCase() === 'true' || explicitlyEnabled === '1'
+    : hasEnvironmentSmtpSettings ? Boolean(host && user && decryptedPass) : Boolean(doc.enabled);
+
+  return {
+    ...doc,
+    enabled,
+    host,
+    port: Number.isInteger(port) && port > 0 && port <= 65535 ? port : 465,
+    secure,
+    user,
+    pass: decryptedPass,
+    fromName: String(process.env.SMTP_FROM_NAME || doc.fromName || 'M-Square Devs Recruitment').trim(),
+    fromEmail: String(process.env.SMTP_FROM_EMAIL || doc.fromEmail || '').trim(),
+    hasPassword: Boolean(decryptedPass || doc.passEncrypted || doc.pass),
+  };
+}
+
 async function getSmtp() {
   const doc = await getCollection('smtp').findOne({ _id: 'config' }) || {};
   const { _id, id, pass, passEncrypted, ...rest } = doc;
@@ -643,27 +672,25 @@ async function getSmtp() {
     decryptedPass = pass;
   }
 
-  return {
-    ...rest,
-    pass: decryptedPass,
-    hasPassword: Boolean(decryptedPass || passEncrypted || pass),
-  };
+  return resolveSmtpSettings({ ...rest, passEncrypted, pass }, decryptedPass);
 }
 
 async function getSmtpMetadata() {
   const doc = await getCollection('smtp').findOne({ _id: 'config' }) || {};
-  const hasPassword = Boolean(process.env.SMTP_PASS || doc.passEncrypted || doc.pass);
+  const smtp = await getSmtp();
+  const envConfigured = ['SMTP_HOST', 'SMTP_PORT', 'SMTP_SECURE', 'SMTP_USER', 'SMTP_PASS', 'SMTP_ENABLED', 'SMTP_FROM_NAME', 'SMTP_FROM_EMAIL']
+    .some((key) => String(process.env[key] || '').trim());
   return {
-    enabled: Boolean(doc.enabled),
-    host: doc.host || '',
-    port: Number(doc.port || 465),
-    secure: doc.secure !== undefined ? Boolean(doc.secure) : true,
-    user: doc.user || '',
-    hasPassword,
+    enabled: smtp.enabled,
+    host: smtp.host,
+    port: smtp.port,
+    secure: smtp.secure,
+    user: smtp.user,
+    hasPassword: smtp.hasPassword,
     encryptedAtRest: Boolean(doc.passEncrypted || process.env.SMTP_PASS),
-    source: process.env.SMTP_PASS ? 'environment' : doc.passEncrypted ? 'encrypted_db' : 'none',
-    fromName: doc.fromName || 'M-Square Devs Recruitment',
-    fromEmail: doc.fromEmail || '',
+    source: envConfigured ? 'environment' : doc.passEncrypted ? 'encrypted_db' : 'none',
+    fromName: smtp.fromName,
+    fromEmail: smtp.fromEmail,
   };
 }
 

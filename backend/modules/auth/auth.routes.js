@@ -94,7 +94,7 @@ router.post('/register', async (req, res) => {
     return res.status(409).json({
       error: existing.verified
         ? 'An account with this email already exists. Please sign in.'
-        : 'This email is already registered but not verified yet. Please sign in to verify your email.',
+        : 'This email already has an unverified account. Sign in with its password, then choose Resend Code if needed.',
     });
   }
 
@@ -298,12 +298,15 @@ router.post('/forgot-password', strictOtpLimiter, async (req, res) => {
 
   const code = await issueOtp(email, 'password_reset');
   const emailPayload = buildOtpEmail({ firstName: user.firstName, code, settings, purpose: 'password_reset' });
-  await sendMailDirect({
+  const mailResult = await sendMailDirect({
     to: user.email,
     recipientName: user.name,
     category: 'password_reset',
     ...emailPayload,
   });
+  if (mailResult.status !== 'sent_smtp') {
+    await getCollection('otps').deleteOne({ _id: `${email}:password_reset` });
+  }
   await logAudit({ action: 'auth.password_reset_requested', actor: user, targetType: 'user', targetId: user.id, req });
 
   res.json({ message: genericMsg });

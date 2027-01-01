@@ -29,7 +29,7 @@ function isValidHttpUrl(val) {
 
 function validateStrongPassword(password) {
   const pwd = String(password || '');
-  if (pwd.length < 10) return 'Password must be at least 10 characters long.';
+  if (pwd.length < 8) return 'Password must be at least 8 characters long.';
   if (pwd.length > 128) return 'Password must be 128 characters or fewer.';
   if (!/[a-z]/.test(pwd)) return 'Password must include at least one lowercase letter.';
   if (!/[A-Z]/.test(pwd)) return 'Password must include at least one uppercase letter.';
